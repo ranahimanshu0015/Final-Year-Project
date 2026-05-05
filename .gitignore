@@ -32,3 +32,8 @@ Thumbs.db
 
 # OpenSearch data (if persisted)
 opensearch-data/
+
+# Fluent Bit tail offset DBs (created at runtime)
+fluent-bit/state/*.db
+fluent-bit/state/*.db-shm
+fluent-bit/state/*.db-wal

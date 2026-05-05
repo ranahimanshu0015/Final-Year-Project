@@ -24,7 +24,8 @@ DEVICES = [
     {"id": "sensor-02", "type": "sensor", "location": "tank-2"},
 ]
 
-STATUSES = ["online", "online", "online", "online", "online", "warning", "error"]  # Weighted
+# Weighted + rare offline for dashboard / evaluation scenarios
+STATUSES = ["online", "online", "online", "online", "online", "warning", "error", "offline"]
 METRICS = {
     "cpu_usage": (10, 80),
     "memory_usage": (20, 70),
@@ -37,22 +38,25 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def generate_normal_heartbeat(timestamp: datetime, device):
+def generate_normal_heartbeat(timestamp: datetime, device, scenario_mode: str = "normal"):
     """Generate a normal device heartbeat event."""
     status = random.choice(STATUSES)
-    
+    site = device["location"]
+
     return {
         "timestamp": timestamp.isoformat(),
         "event_type": "device_heartbeat",
         "device_id": device["id"],
         "device_type": device["type"],
         "location": device["location"],
+        "site": site,
         "status": status,
+        "scenario_mode": scenario_mode,
         "cpu_usage": random.randint(*METRICS["cpu_usage"]),
         "memory_usage": random.randint(*METRICS["memory_usage"]),
         "network_latency_ms": random.randint(*METRICS["network_latency_ms"]),
         "disk_usage_percent": random.randint(*METRICS["disk_usage_percent"]),
-        "last_seen": timestamp.isoformat()
+        "last_seen": timestamp.isoformat(),
     }
 
 
@@ -106,6 +110,7 @@ def main():
     last_heartbeat = {device["id"]: utc_now() for device in DEVICES}
     inactive_devices = set()
     last_inactivity_injection = utc_now()
+    recovery_ping = set()
     
     try:
         with open(output_path, "a") as f:
@@ -122,12 +127,16 @@ def main():
                         if (current_time - last_heartbeat[device_id]).total_seconds() >= args.inactivity_duration:
                             print(f"[RECOVERY] Device {device_id} resumed heartbeat at {current_time.isoformat()}")
                             inactive_devices.remove(device_id)
+                            recovery_ping.add(device_id)
                             last_heartbeat[device_id] = current_time
                         continue
                     
                     # Generate heartbeat if interval has passed
                     if (current_time - last_heartbeat[device_id]).total_seconds() >= args.interval:
-                        event = generate_normal_heartbeat(current_time, device)
+                        mode = "device_failure" if device_id in recovery_ping else "normal"
+                        if device_id in recovery_ping:
+                            recovery_ping.discard(device_id)
+                        event = generate_normal_heartbeat(current_time, device, scenario_mode=mode)
                         f.write(json.dumps(event) + "\n")
                         f.flush()
                         last_heartbeat[device_id] = current_time

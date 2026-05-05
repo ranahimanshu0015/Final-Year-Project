@@ -1,0 +1,62 @@
+# Submission artefacts (explicit checklist)
+
+Use this list so examiners and you agree on **what must exist** before scope creep. Everything here is already supported by the repo or one command away.
+
+## Core software
+
+| Artefact | What “done” means | Where |
+|----------|-------------------|--------|
+| **Source tree** | Generators, Fluent Bit config, detector, scripts | Repo root |
+| **Reproducible stack** | `docker compose` + indices | `docker-compose.yml`, `scripts/bootstrap_stack.sh`, `scripts/setup_indices.py` |
+| **Detection rules** | Named rules, thresholds, windows in one place | `detector/rules.json` |
+| **Rule design justification** | Why thresholds/windows were chosen, with trade-offs | `docs/RULE_DESIGN_JUSTIFICATION.md` |
+| **Architecture + trust boundaries** | Data flow and trust boundary explanation | `docs/ARCHITECTURE_TRUST_BOUNDARIES.md` |
+| **Detection implementation** | Rule logic matches `rules.json` | `detector/detector.py` |
+| **Synthetic logs** | Auth / device / network JSON lines with scenario tags | `generator/*.py` |
+
+## Operations & dashboards
+
+| Artefact | What “done” means | Command / location |
+|----------|-------------------|---------------------|
+| **Ingestion** | Logs reach OpenSearch | Fluent Bit → indices `auth-logs-*`, `device-logs-*`, `network-logs-*` |
+| **Data views** | Dashboards index patterns exist (titles match seeders) | OpenSearch Dashboards UI |
+| **Academic SOC dashboard** | Structured mentor-style layout | `python3 scripts/seed_academic_dashboard.py` (see README) |
+| **Optional executive view** | Management summary | `python3 scripts/seed_stakeholder_dashboards.py` |
+
+## Explainability & workflow
+
+| Artefact | What “done” means | Where |
+|----------|-------------------|--------|
+| **Alert evidence** | Correlation id + embedded supporting rows | Alert fields `alert_correlation_id`, `supporting_events` |
+| **Drill-down hints** | Data view + Kuery/DQL + time window + steps | `investigate_*` fields on alerts (`detector/detector.py`) |
+| **Severity & lifecycle model** | Three-band severity + human-readable status | `docs/SEVERITY_AND_LIFECYCLE.md`; fields `severity_band`, `status_display` on alerts |
+| **Lifecycle updates** | Analyst can move alerts through workflow | `scripts/update_alert_lifecycle.py` |
+
+## Evaluation evidence (viva / report)
+
+| Artefact | What “done” means | Command / doc |
+|----------|-------------------|----------------|
+| **Quantitative metrics** | Counts, FP proxy, MTTR-style resolution delay, latency stats | `python3 scripts/evaluation_metrics_report.py` |
+| **Deterministic backtest** | Injected events → expected `rule_id`s | `python3 scripts/replay_backtest.py` (stack + detector running) |
+| **Usability / task evidence** | Short checklist of dashboard tasks + your notes | `docs/EVALUATION_RUBRIC.md` |
+| **Scenario narrative** | How you demo normal vs attack vs outage | `docs/DEMO_SCENARIOS.md` |
+
+## Legacy alert documents (optional)
+
+If alerts were indexed **before** `severity_band`, `status_display`, `explain_summary`, and the expanded `investigate_steps` existed, **new** detector runs only fix **new** writes. To patch **existing** rows in `alerts-*`:
+
+```bash
+python3 scripts/backfill_alert_enrichment.py --dry-run
+python3 scripts/backfill_alert_enrichment.py
+```
+
+## Suggested “minimum demo bundle”
+
+1. Stack up + indices (`./scripts/bootstrap_stack.sh` or equivalent).
+2. Generators + detector running; wait for alerts.
+3. Open **Academic SOC (Structured)**; default time **today (UTC)**.
+4. Run `evaluation_metrics_report.py`; capture stdout (and optional `--json-out` if you use it).
+5. Run `replay_backtest.py` once; capture output.
+6. Fill one page of notes using `EVALUATION_RUBRIC.md` after performing the listed tasks.
+
+If an item is out of scope for your institution, strike it in your report and say what you substituted—**do not** hide missing pieces.

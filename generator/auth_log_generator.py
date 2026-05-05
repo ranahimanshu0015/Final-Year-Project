@@ -26,9 +26,45 @@ THREAT_IPS = ["192.168.100.50", "192.168.100.51", "203.0.113.10", "198.51.100.20
 BUSINESS_HOUR_START = int(os.getenv("AUTH_BUSINESS_HOUR_START", "8"))
 BUSINESS_HOUR_END = int(os.getenv("AUTH_BUSINESS_HOUR_END", "18"))
 
+# Dead-night window for “off-hours access” evaluation (UTC hours). Inclusive start, exclusive end.
+OFF_HOURS_START = int(os.getenv("AUTH_OFF_HOURS_START_HOUR", "0"))
+OFF_HOURS_END = int(os.getenv("AUTH_OFF_HOURS_END_HOUR", "6"))  # hours 0..5
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _enrich_auth_record(
+    timestamp: datetime,
+    user: str,
+    ip: str,
+    device: str,
+    success: bool,
+    failure_reason,
+    session_id: str,
+    scenario_mode: str,
+) -> dict:
+    """Canonical auth JSON for academics + detector (keeps `user` for backward compatibility)."""
+    status = "success" if success else "failure"
+    if success:
+        reason = "authentication_success"
+    else:
+        reason = failure_reason or "authentication_failed"
+    return {
+        "timestamp": timestamp.isoformat(),
+        "event_type": "authentication",
+        "user": user,
+        "username": user,
+        "source_ip": ip,
+        "device": device,
+        "success": success,
+        "status": status,
+        "reason": reason,
+        "failure_reason": None if success else failure_reason,
+        "session_id": session_id,
+        "scenario_mode": scenario_mode,
+    }
 
 
 def generate_normal_auth_event(timestamp):
@@ -37,17 +73,17 @@ def generate_normal_auth_event(timestamp):
     ip = random.choice(IPS)
     device = random.choice(DEVICES)
     success = random.random() > 0.05  # 95% success rate
-    
-    return {
-        "timestamp": timestamp.isoformat(),
-        "event_type": "authentication",
-        "user": user,
-        "source_ip": ip,
-        "device": device,
-        "success": success,
-        "failure_reason": None if success else random.choice(["invalid_password", "user_not_found", "account_locked"]),
-        "session_id": f"sess-{random.randint(1000, 9999)}"
-    }
+    fr = None if success else random.choice(["invalid_password", "user_not_found", "account_locked"])
+    return _enrich_auth_record(
+        timestamp,
+        user,
+        ip,
+        device,
+        success,
+        fr,
+        f"sess-{random.randint(1000, 9999)}",
+        "normal",
+    )
 
 
 def generate_brute_force_attack(timestamp, duration_seconds=60):
@@ -62,39 +98,42 @@ def generate_brute_force_attack(timestamp, duration_seconds=60):
     
     for i in range(num_attempts):
         event_time = timestamp + timedelta(seconds=i * interval)
-        events.append({
-            "timestamp": event_time.isoformat(),
-            "event_type": "authentication",
-            "user": target_user,
-            "source_ip": attacker_ip,
-            "device": random.choice(DEVICES),
-            "success": False,
-            "failure_reason": "invalid_password",
-            "session_id": f"sess-{random.randint(1000, 9999)}"
-        })
+        events.append(
+            _enrich_auth_record(
+                event_time,
+                target_user,
+                attacker_ip,
+                random.choice(DEVICES),
+                False,
+                "invalid_password",
+                f"sess-{random.randint(1000, 9999)}",
+                "brute_force",
+            )
+        )
     
     return events
 
 
 def generate_abnormal_time_access(timestamp):
-    """Generate login outside business hours."""
-    hour = timestamp.hour
-    if BUSINESS_HOUR_START <= hour < BUSINESS_HOUR_END:
-        return None  # Normal hours
-    
+    """Generate a successful login whose *event timestamp* falls in the dead-night UTC window (evaluation control)."""
     user = random.choice(USERS)
-    ip = random.choice(IPS + THREAT_IPS)  # Can be normal or threat IP
-    
-    return {
-        "timestamp": timestamp.isoformat(),
-        "event_type": "authentication",
-        "user": user,
-        "source_ip": ip,
-        "device": random.choice(DEVICES),
-        "success": random.random() > 0.2,  # 80% success even outside hours
-        "failure_reason": None if random.random() > 0.2 else "invalid_password",
-        "session_id": f"sess-{random.randint(1000, 9999)}"
-    }
+    ip = random.choice(IPS + THREAT_IPS)
+    device = random.choice(DEVICES)
+    # Pick a random instant today in [OFF_HOURS_START, OFF_HOURS_END) UTC
+    hour = random.randint(OFF_HOURS_START, max(OFF_HOURS_START, OFF_HOURS_END - 1))
+    minute = random.randint(0, 59)
+    second = random.randint(0, 59)
+    ev_ts = timestamp.replace(hour=hour, minute=minute, second=second, microsecond=0)
+    return _enrich_auth_record(
+        ev_ts,
+        user,
+        ip,
+        device,
+        True,
+        None,
+        f"sess-{random.randint(1000, 9999)}",
+        "off_hours_access",
+    )
 
 
 def main():
@@ -171,10 +210,9 @@ def main():
                 if args.enable_abnormal_time:
                     if (current_time - last_abnormal_time).total_seconds() >= args.abnormal_time_interval:
                         abnormal_event = generate_abnormal_time_access(current_time)
-                        if abnormal_event:
-                            print(f"[THREAT] Injecting abnormal time access at {current_time}")
-                            f.write(json.dumps(abnormal_event) + "\n")
-                            f.flush()
+                        print(f"[THREAT] Injecting off-hours access scenario at {current_time}")
+                        f.write(json.dumps(abnormal_event) + "\n")
+                        f.flush()
                         last_abnormal_time = current_time
                 
                 time.sleep(args.interval)

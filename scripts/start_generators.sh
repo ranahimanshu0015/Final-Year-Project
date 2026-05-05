@@ -1,7 +1,10 @@
 #!/bin/bash
-# Start all log generators in background
+# Start all log generators on the HOST (writes to ./logs).
+#
+# Default stack: use `docker compose up -d` — the log-generators service writes to
+# the same named volume Fluent Bit tails (reliable on Docker Desktop Mac/Windows).
 
-echo "Starting log generators..."
+echo "Starting log generators on host (./logs)..."
 
 # Create logs directory if it doesn't exist
 mkdir -p logs

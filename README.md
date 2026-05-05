@@ -9,13 +9,74 @@ This mini-SIEM system provides:
 - **Real-time log ingestion** using Fluent Bit
 - **Centralized storage** in OpenSearch
 - **Rule-based threat detection** with explainable alerts
+- **Investigation hints on alerts** (data view + DQL and Kuery strings + time window) for Discover drill-down
+- **Optional executive dashboard** (management summary) seeded into OpenSearch Dashboards
 - **Visualization** via OpenSearch Dashboards
+- **Correlation rule** for multi-step attack chains
+- **Alert lifecycle workflow** (`new/triaged/investigating/resolved/false_positive`) with **`status_display`** (e.g. New / Under review / Resolved) for dashboards
+- **Detector runtime metrics** for evaluation dashboards
+- **Pipeline health monitoring** for ingestion-lag detection
+- **Webhook notifications** for high-priority alert handling
+
+## Mentor checklist (A–D): what you can point to in the repo
+
+| Area | What examiners look for | Where it lives |
+|------|-------------------------|----------------|
+| **A — Log generator** | JSON auth + device fields, scenario control | `generator/auth_log_generator.py` (`scenario_mode`: `normal`, `brute_force`, `off_hours_access`; fields `username`, `status`, `reason`) and `generator/device_heartbeat_generator.py` (`site`, `scenario_mode`: `normal` / `device_failure` on recovery) |
+| **B — Detection logic** | Explicit, measurable thresholds | `detector/rules.json` + `detector/detector.py` |
+| **C — Dashboard structure** | Purposeful panels, not random charts | Run `python3 scripts/seed_academic_dashboard.py` → **“Academic SOC (Structured)”**: default **today (UTC)** (`now/d`–`now`); overview counts (auth / device / network, failures, alerts, **offline**); auth **success vs failure over time**, top failed users, off-hours rows; device **heartbeat timeline**, status/site charts, **offline table** + **site/device table**; alerts by **severity** + rule, over-time line, evidence list; **related auth/device** saved searches; manager rollups + **pipeline health** alerts; optional **`detector-metrics-*`** panels if that data view exists |
+| **D — Alert evidence** | Alert id, rule, entity, supporting logs | Each new alert includes `alert_correlation_id` and embedded `supporting_events` (sample of raw evidence rows) |
+
+### Examiner documentation (artefacts, demos, evaluation)
+
+| Document | Purpose |
+|----------|---------|
+| [docs/ARTEFACTS.md](docs/ARTEFACTS.md) | Explicit submission / viva checklist |
+| [docs/DEMO_SCENARIOS.md](docs/DEMO_SCENARIOS.md) | Scenario 1–4: normal, brute-force, off-hours, device outage |
+| [docs/SEVERITY_AND_LIFECYCLE.md](docs/SEVERITY_AND_LIFECYCLE.md) | Low/Medium/High band (`severity_band`) + lifecycle labels (`status_display`) |
+| [docs/EVALUATION_RUBRIC.md](docs/EVALUATION_RUBRIC.md) | What to measure: correctness proxy, FP proxy, latency, usability tasks |
+| [docs/RULE_DESIGN_JUSTIFICATION.md](docs/RULE_DESIGN_JUSTIFICATION.md) | Why each rule threshold/window was chosen + trade-offs and tuning notes |
+| [docs/ARCHITECTURE_TRUST_BOUNDARIES.md](docs/ARCHITECTURE_TRUST_BOUNDARIES.md) | Architecture/data-flow with trust boundaries + secure setup checklist |
+
+## Non-functional requirements (NFR)
+
+This project is intended to meet common FYP NFR expectations. Here is how each one is satisfied in-repo.
+
+| ID | Requirement | How it is met |
+|----|----------------|---------------|
+| **NFR1 — Reproducibility** | Same steps + config produce the same stack | `docker-compose.yml`, `fluent-bit/`, `detector/rules.json`, `scripts/setup_indices.py`, and **`scripts/bootstrap_stack.sh`** (one command: up + health wait + indices). Optional: copy **`.env.example`** → `.env` for documented env vars. |
+| **NFR2 — Ethical safety** | No real personal/production data | **Synthetic-only** generators under `generator/`; logs are simulated. Do not point generators at real systems or paste real credentials into demos. |
+| **NFR3 — Usability** | Threat picture visible quickly | OpenSearch **Dashboards** + **Academic SOC** (`scripts/seed_academic_dashboard.py`) + optional **Management Summary** (`scripts/seed_stakeholder_dashboards.py`) + **role views** (`scripts/seed_role_views.py`) + **investigation fields** on alerts for fast drill-down. |
+| **NFR4 — Performance** | Alerts soon after trigger | Ingestion: Fluent Bit **flush ~5s** + generator intervals (see `docker-compose` / generators). Detection: bounded by **`detector.py --interval`** (default 10s) plus OpenSearch query time; correlated rules need evidence in indices within their **window** (`detector/rules.json`). |
+| **NFR5 — Transparency** | Explainable, not black-box | Rules and thresholds live in **`detector/rules.json`**; detection code is explicit in **`detector/detector.py`**; each alert includes **`rule_id`**, **`rule_name`**, **`reason`**, and investigation hints. |
+
+### One-command bootstrap (reproducible)
+
+From the project root:
+
+```bash
+./scripts/bootstrap_stack.sh
+```
+
+Then start the detector (separate terminal is fine):
+
+```bash
+python3 detector/detector.py
+```
+
+Or run everything (Compose + index setup + detector) in one command:
+
+```bash
+./scripts/run_full_system.sh
+```
 
 ### Detection Rules
 
-1. **Brute-Force Attack Detection**: Detects >=10 failed login attempts from the same IP targeting the same user within 60 seconds
-2. **Abnormal Access Time Detection**: Identifies successful logins outside business hours (08:00-18:00)
-3. **Device Inactivity Detection**: Alerts when a device stops sending heartbeats for more than 5 minutes
+1. **Brute-Force Attack Detection**: `>=5` failed logins for the same **user + source_ip** within **120 seconds** (see `detector/rules.json`)
+2. **Abnormal Access Time Detection**: Successful logins whose **event timestamp** falls in the **dead-night UTC band** (default **00:00–05:59**, configurable via `off_hours_*` in `detector/rules.json`)
+3. **Device Inactivity Detection**: No heartbeat for longer than **120 seconds** (configurable)
+4. **Correlated Attack Detection**: Raises one high-confidence alert when brute-force + abnormal-time + network burst align on same source IP
+5. **Pipeline Health Degradation**: Alerts when auth/device/network streams appear stale
 
 ## Architecture
 
@@ -32,6 +93,9 @@ This mini-SIEM system provides:
                                             │ (Visualization)  │
                                             └──────────────────┘
 ```
+
+Detailed architecture + trust boundaries:
+- `docs/ARCHITECTURE_TRUST_BOUNDARIES.md`
 
 ## Prerequisites
 
@@ -54,13 +118,25 @@ cd Final-Year-Project
 docker compose up -d
 ```
 
+Or use the reproducible helper (starts Compose, waits for OpenSearch, runs `setup_indices.py`):
+
+```bash
+./scripts/bootstrap_stack.sh
+```
+
+For an all-in-one run (starts detector too in foreground), use:
+
+```bash
+./scripts/run_full_system.sh
+```
+
 Wait for services to be healthy (about 30-60 seconds). Verify with:
 
 ```bash
 docker compose ps
 ```
 
-All services should show "healthy" status.
+All services should show "healthy" status. You should also see **`log-generators`** running: it writes JSON lines into a **named Docker volume** that **`fluent-bit`** tails. On Docker Desktop (macOS/Windows), tailing the host folder `./logs` from a container often **stalls** because the bind mount can lag behind the real file size; using an internal volume avoids that.
 
 ### 3. Setup OpenSearch Indices
 
@@ -85,22 +161,19 @@ OpenSearch: http://localhost:9200
 ✓ Setup complete!
 ```
 
-### 4. Start Log Generators
+### 4. Log generators
+
+By default, **`docker compose up -d`** already starts **`log-generators`** (see step 2). No extra step is required for logs to reach OpenSearch.
+
+To inspect lines the shipper is reading (inside the volume):
 
 ```bash
-# Option 1: Use the convenience script
-./scripts/start_generators.sh
-
-# Option 2: Start manually (in separate terminals)
-python3 generator/auth_log_generator.py --enable-brute-force --enable-abnormal-time &
-python3 generator/device_heartbeat_generator.py --enable-inactivity &
-python3 generator/network_event_generator.py &
+docker compose exec log-generators tail -2 /logs/auth-logs.jsonl
 ```
 
-The generators will create log files in `./logs/` directory:
-- `auth-logs.jsonl`
-- `device-logs.jsonl`
-- `network-logs.jsonl`
+**Optional — generators on the host** (Linux or if you accept possible lag on Docker Desktop): `./scripts/start_generators.sh` writes to `./logs/`. That path is **not** what Fluent Bit uses in the default Compose stack; use it only for local debugging.
+
+When using host generators only, those scripts create `auth-logs.jsonl`, `device-logs.jsonl`, and `network-logs.jsonl` under `./logs/`.
 
 ### 5. Start Threat Detector
 
@@ -112,6 +185,8 @@ pip3 install -r detector/requirements.txt
 python3 detector/detector.py
 ```
 
+The detector loads thresholds and windows from `detector/rules.json` (config-driven rules).
+
 The detector runs continuously, checking for threats every 10 seconds by default.
 
 ### 6. Access OpenSearch Dashboards
@@ -119,6 +194,68 @@ The detector runs continuously, checking for threats every 10 seconds by default
 Open your browser and navigate to:
 ```
 http://localhost:5601
+```
+
+### 7. (Optional) Executive dashboard + investigation-ready alerts
+
+After index patterns exist (`alerts-*`, `device-logs-*`, etc.), seed a **Management Summary** dashboard and saved search:
+
+```bash
+python3 scripts/seed_stakeholder_dashboards.py
+```
+
+The script prints an **Open** URL for Dashboards. By default it **skips** seeding if a dashboard titled **Management Summary (Executive)** already exists (avoids duplicates). To create another copy anyway:
+
+```bash
+python3 scripts/seed_stakeholder_dashboards.py --force
+```
+
+Structured **Academic SOC** dashboard (mentor-style panel groups: Overview / Auth / Device / Alerts / Manager / health). Seeder requires data views `auth-logs-*`, `device-logs-*`, `network-logs-*`, `alerts-*`; optionally create **`detector-metrics-*`** (timestamp) for detector cycle / error-sum panels.
+
+```bash
+python3 scripts/seed_academic_dashboard.py
+```
+
+**Real Time Threat Monitoring Dashboard** (README title): same panels as Academic SOC, cloned as a live window (**last 15 minutes**, 10s refresh). Run after Academic SOC exists:
+
+```bash
+python3 scripts/seed_real_time_threat_dashboard.py
+```
+
+Rule quality dashboard (alert volume, noisy entities, risk profile):
+
+```bash
+python3 scripts/seed_rule_health_dashboard.py
+```
+
+### 8. Role-based views + lifecycle utilities (recommended)
+
+```bash
+# Seed Analyst / Manager / Auditor saved searches
+python3 scripts/seed_role_views.py
+
+# Update lifecycle state for an alert document by _id
+python3 scripts/update_alert_lifecycle.py --alert-id <ALERT_ID> --status triaged --owner analyst1
+python3 scripts/update_alert_lifecycle.py --alert-id <ALERT_ID> --status resolved --notes "contained" --resolution-time now
+```
+
+### 9. Evaluation + replay backtest
+
+```bash
+# Run deterministic replay scenario and verify expected rule IDs fired
+python3 scripts/replay_backtest.py
+
+# Print KPIs for report/viva (rule volumes, dedup impact, MTTR, FP proxy, detection_latency stats)
+python3 scripts/evaluation_metrics_report.py
+# Optional machine-readable bundle (create evaluation/ first if needed)
+python3 scripts/evaluation_metrics_report.py --json-out evaluation/summary.json
+
+# Backfill older alerts-* docs with severity_band, status_display, explain_summary, refreshed investigate_* (after upgrading detector)
+python3 scripts/backfill_alert_enrichment.py --dry-run   # count only
+python3 scripts/backfill_alert_enrichment.py             # apply updates
+
+# Optional: one-shot ingestion lag check
+python3 scripts/pipeline_health_check.py
 ```
 
 ## Smoke Test Checklist
@@ -129,7 +266,7 @@ Follow these 5 steps to verify the system is working:
 ```bash
 docker compose ps
 ```
-**Expected**: All 3 services (opensearch, opensearch-dashboards, fluent-bit) show "healthy"
+**Expected**: `opensearch` and `opensearch-dashboards` show **healthy**; `fluent-bit` and `log-generators` are **Up** (Fluent Bit may not expose a Dashboards-style health label).
 
 ### ✅ Step 2: Verify Log Generation
 ```bash
@@ -229,6 +366,16 @@ This will trigger a brute-force attack every 60 seconds.
 2. Select an index pattern (e.g., `auth-logs-*`)
 3. View recent events and filter as needed
 
+### Make the dashboard update live (see new logs as they arrive)
+
+For the dashboard to show new logs in real time:
+
+1. **Set the time range** (top-right): e.g. **Last 15 minutes** or **Last 1 hour** so it includes "now".
+2. **Enable auto-refresh**: click the **Refresh** dropdown (next to the time range) → choose **Refresh every** → e.g. **5 seconds** or **10 seconds**. New events will appear automatically.
+3. Ensure **`fluent-bit`** and **`log-generators`** are running (`docker compose ps`) so JSONL on the **ingest volume** is shipped to OpenSearch.
+
+If no data appears, see **Troubleshooting** below.
+
 ### View Alerts
 
 1. Go to **Discover** tab
@@ -243,12 +390,68 @@ You can create dashboards showing:
 - Alert trends by severity
 - Top source IPs
 
+## Investigation support (drill-down from alerts)
+
+Every **new** alert document written by `detector/detector.py` includes structured fields so analysts can pivot from an alert to raw logs without guessing:
+
+| Field | Purpose |
+| --- | --- |
+| `investigate_data_view` | Which Discover data view to open (e.g. `auth-logs-*`, `device-logs-*`) |
+| `investigate_dql` | Paste-ready query when Discover is set to **DQL** |
+| `investigate_kuery` | Paste-ready query when Discover is set to **OpenSearch Query** / **Kuery** (same intent as DQL) |
+| `investigate_time_from` / `investigate_time_to` | Suggested absolute time window (ISO-8601 UTC) around the evidence |
+| `investigate_steps` | Short reminder of which string to paste for which language |
+| `investigation_playbook_version` | Version tag for the hint schema (`1` = current) |
+
+### Discover query language (polish)
+
+OpenSearch Dashboards **Discover** can use different languages in the search bar (often a drop-down next to the query input: **DQL**, **OpenSearch Query** / **Kuery**, or **Lucene**).
+
+- If the bar says **DQL**, paste **`investigate_dql`**.
+- If it says **OpenSearch Query** or **Kuery**, paste **`investigate_kuery`**.
+- If you use **Lucene**, build the equivalent filters from the same fields (for example `user:"x" AND source_ip:"y" AND success:false` on `auth-logs-*`; exact field names depend on your mapping).
+
+The management seed script (`scripts/seed_stakeholder_dashboards.py`) creates saved objects using **Kuery** internally, because the Dashboards Saved Objects API expects that shape. That does **not** change what you paste manually in Discover: use the alert field that matches **your** Discover language.
+
+**Workflow (per alert):**
+
+1. Open **Discover** → select the data view named in `investigate_data_view`.
+2. Set the time picker using `investigate_time_from` / `investigate_time_to`, or start with **Last 1 hour** and narrow.
+3. Paste **`investigate_dql`** or **`investigate_kuery`** (see table above) and run.
+4. Compare rows with `rule_name`, `reason`, and `entity` on the alert document.
+
+Rule-specific behaviour is implemented in `investigation_hints_for_alert()` in `detector/detector.py` (brute-force → auth failures for same user/IP; abnormal time → successful auth for same user/IP; device outage → heartbeats for same `device_id`).
+
+## Management summary (executive / stakeholder view)
+
+For a **non-analyst** view (e.g. operations manager): use the seeded **Management Summary** dashboard.
+
+1. Complete **Quick Start** steps 1–6 (Docker up, indices set up, index patterns created).
+2. Run:
+
+   ```bash
+   python3 scripts/seed_stakeholder_dashboards.py
+   ```
+
+3. Open the printed URL. The dashboard includes:
+   - **Active alerts (count)** — total alerts in the selected time range
+   - **High severity alerts** — filtered count
+   - **Alerts by severity** — bar chart
+   - **Device status mix** — bar chart from `device-logs-*`
+   - **Alerts over time** — line chart
+   - **Recent alerts** — saved search table including investigation columns (`investigate_dql`, `investigate_kuery`, etc.)
+
+Set the dashboard time range to **Last 24 hours** (default on seed) or **Last 7 days** for demos. Enable **Refresh every 30s** for live updates.
+
+The seed script is **idempotent by title**: if **Management Summary (Executive)** already exists, it prints the open link and exits unless you pass `--force`.
+
 ## Project Structure
 
 ```
 Final-Year-Project/
 ├── docker-compose.yml          # Docker services configuration
-├── .env                        # Environment variables
+├── .env                        # Environment variables (local; gitignored)
+├── .env.example                # Documented env template for reproducibility
 ├── .gitignore                  # Git ignore rules
 ├── fluent-bit/
 │   ├── fluent-bit.conf         # Fluent Bit main config
@@ -261,13 +464,32 @@ Final-Year-Project/
 │   └── requirements.txt
 ├── detector/
 │   ├── __init__.py
-│   ├── detector.py             # Rule-based threat detector
+│   ├── detector.py             # Rule-based threat detector (correlation + lifecycle + notifications + health)
+│   ├── rules.json              # Externalized rule thresholds/windows/cooldowns
 │   └── requirements.txt
+├── docs/
+│   ├── ARTEFACTS.md            # Explicit submission / viva artefact checklist
+│   ├── DEMO_SCENARIOS.md       # Scenario-driven demo script (normal + three attack/outage paths)
+│   ├── SEVERITY_AND_LIFECYCLE.md # severity_band + status_display design
+│   └── EVALUATION_RUBRIC.md    # Metrics + usability tasks for evaluation evidence
 ├── scripts/
 │   ├── setup_indices.py        # OpenSearch index setup
-│   ├── start_generators.sh     # Convenience script to start generators
+│   ├── seed_stakeholder_dashboards.py  # Executive summary dashboard + saved search (Dashboards API)
+│   ├── seed_academic_dashboard.py      # Structured “Academic SOC” dashboard (mentor-style layout)
+│   ├── bootstrap_stack.sh      # One-command: docker up + wait + setup_indices
+│   ├── run_full_system.sh      # One-command: compose + setup_indices + detector
+│   ├── start_generators.sh     # Start generators on the host (./logs)
+│   ├── run_generators_docker_entry.sh  # Used by log-generators service (writes to ingest volume)
+│   ├── seed_role_views.py      # Analyst/Manager/Auditor saved searches
+│   ├── seed_rule_health_dashboard.py # Rule quality dashboard (volume/risk/noisy entities)
+│   ├── update_alert_lifecycle.py # Lifecycle state transitions
+│   ├── replay_backtest.py      # Deterministic replay + pass/fail check
+│   ├── evaluation_metrics_report.py # KPIs for evaluation report
+│   ├── rule_health_report.py   # Per-rule precision proxy, volume, noisy entities
+│   ├── backfill_alert_enrichment.py # Add presentation + drill-down fields to legacy alert docs
+│   ├── pipeline_health_check.py # One-shot ingestion-lag health check
 │   └── requirements.txt
-└── logs/                       # Generated log files (gitignored)
+└── logs/                       # Optional: host-only generator output (gitignored; not used by default Compose)
     ├── auth-logs.jsonl
     ├── device-logs.jsonl
     └── network-logs.jsonl
@@ -282,6 +504,9 @@ Final-Year-Project/
 - `OPENSEARCH_USER`: Username (default: admin)
 - `OPENSEARCH_PASSWORD`: Password (default: admin)
 - `DASHBOARDS_PORT`: Dashboards port (default: 5601)
+- `DETECTOR_WEBHOOK_URL`: Optional webhook endpoint for automated alerts (Slack/custom HTTPS)
+- `DETECTOR_WEBHOOK_MIN_INTERVAL_SECONDS`: Per-entity throttle to avoid alert spam (default: 120)
+- `DETECTOR_NOTIFY_MIN_SEVERITY`: Minimum severity to notify (`low|medium|high|critical`, default: `high`)
 
 ### Detector Configuration
 
@@ -314,10 +539,17 @@ docker compose down -v
 - Ensure sufficient memory (4GB+ recommended)
 - Check if port 9200 is already in use
 
+### Logs not updating in Dashboards (live view)
+- **Time range**: In Discover, set the time picker to **Last 15 minutes** or **Last 1 hour** so it includes current time.
+- **Auto-refresh**: Use the refresh dropdown and set **Refresh every 5 seconds** (or 10s) so new documents appear automatically.
+- **Index patterns**: Ensure you created `auth-logs-*`, `device-logs-*`, `network-logs-*` with time field `timestamp`.
+- **Restart Fluent Bit** after any config change: `docker compose restart fluent-bit`.
+
 ### Fluent Bit not ingesting logs
-- Verify log files exist: `ls -lh logs/`
+- Default stack: generators run in **`log-generators`** and write to a **Docker volume**; Fluent Bit does **not** read host `./logs` unless you changed Compose. Check: `docker compose ps` (both services up) and `docker compose exec log-generators wc -l /logs/auth-logs.jsonl`.
+- If you only use **`./scripts/start_generators.sh`** on macOS/Windows Docker Desktop, OpenSearch may stay flat — use the Compose generators instead, or run Fluent Bit on the host (advanced).
+- After truncating JSONL or changing volume wiring: `rm -f fluent-bit/state/*.db fluent-bit/state/*.db-* && docker compose restart fluent-bit`
 - Check Fluent Bit logs: `docker compose logs fluent-bit`
-- Ensure log files are readable: `chmod 644 logs/*.jsonl`
 
 ### No alerts being generated
 - Verify detector is running: `ps aux | grep detector.py`
@@ -337,6 +569,8 @@ This MVP is designed for evaluation with:
 - **Synthetic data only**: No real infrastructure or sensitive data
 - **Deterministic threats**: Threat injection intervals are configurable for repeatable testing
 - **Explainable alerts**: Each alert includes rule_id, rule_name, and detailed reason
+- **Investigation fields**: Alerts include copy-paste Discover hints (`investigate_dql`, `investigate_kuery`, time window, steps) for traceability
+- **Stakeholder dashboard**: Optional management summary via `scripts/seed_stakeholder_dashboards.py`
 - **Minimal dependencies**: Runs entirely locally with Docker
 
 ## License

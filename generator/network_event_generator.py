@@ -41,7 +41,8 @@ def generate_network_event(timestamp: datetime):
         "port": port,
         "bytes_sent": bytes_sent,
         "bytes_received": bytes_received,
-        "connection_status": random.choice(["established", "closed", "timeout"])
+        "connection_status": random.choice(["established", "closed", "timeout"]),
+        "scenario_mode": "normal",
     }
 
 

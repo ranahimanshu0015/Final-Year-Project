@@ -1,0 +1,80 @@
+{
+  "rules": {
+    "BRUTE_FORCE_001": {
+      "name": "Brute-Force Attack Detection",
+      "severity": "high",
+      "risk_score": 9,
+      "business_impact": "High - potential account compromise and lateral movement risk.",
+      "mitre_techniques": ["T1110"],
+      "description": "Repeated failed login attempts from same source IP and user in a short window.",
+      "index_pattern": "auth-logs-*",
+      "window_seconds": 120,
+      "failure_threshold": 5,
+      "cooldown_seconds": 300,
+      "entity_fields": ["source_ip", "user"]
+    },
+    "ABNORMAL_TIME_001": {
+      "name": "Abnormal Access Time Detection",
+      "severity": "medium",
+      "risk_score": 6,
+      "business_impact": "Medium - suspicious access timing may indicate unauthorized activity.",
+      "mitre_techniques": ["T1078"],
+      "description": "Successful logins during the configured dead-night UTC window (mentor-style 00:00–05:59).",
+      "index_pattern": "auth-logs-*",
+      "window_seconds": 900,
+      "detection_style": "off_hours_band",
+      "off_hours_start_hour": 0,
+      "off_hours_end_hour": 6,
+      "cooldown_seconds": 900,
+      "entity_fields": ["user", "source_ip"]
+    },
+    "DEVICE_INACTIVITY_001": {
+      "name": "Device Inactivity Detection",
+      "severity": "high",
+      "risk_score": 8,
+      "business_impact": "High - loss of device telemetry can hide operational failures or tampering.",
+      "mitre_techniques": ["T1499"],
+      "description": "Device heartbeat missing for longer than threshold.",
+      "index_pattern": "device-logs-*",
+      "inactivity_threshold_seconds": 120,
+      "search_window_seconds": 3600,
+      "cooldown_seconds": 900,
+      "entity_fields": ["device_id"]
+    },
+    "CORRELATED_ATTACK_001": {
+      "name": "Correlated Multi-Step Attack Detection",
+      "severity": "critical",
+      "risk_score": 10,
+      "business_impact": "Critical - coordinated compromise behavior across auth and network signals.",
+      "mitre_techniques": ["T1110", "T1078", "T1041"],
+      "description": "Brute-force + abnormal-time + network burst from same source IP.",
+      "window_seconds": 600,
+      "network_burst_bytes_threshold": 7000,
+      "cooldown_seconds": 600,
+      "entity_fields": ["source_ip"]
+    },
+    "CORRELATED_ATTACK_DEVICE_001": {
+      "name": "Correlated Multi-Signal Attack with Device Degradation",
+      "severity": "critical",
+      "risk_score": 10,
+      "business_impact": "Critical - coordinated security event with concurrent device degradation.",
+      "mitre_techniques": ["T1110", "T1078", "T1041", "T1499"],
+      "description": "Brute-force + abnormal-time + network burst plus device warning/error/offline in same window.",
+      "window_seconds": 600,
+      "network_burst_bytes_threshold": 7000,
+      "device_statuses": ["warning", "error", "offline"],
+      "cooldown_seconds": 600,
+      "entity_fields": ["source_ip"]
+    },
+    "PIPELINE_HEALTH_001": {
+      "name": "Ingestion Pipeline Health Degradation",
+      "severity": "medium",
+      "risk_score": 5,
+      "business_impact": "Medium - reduced detection confidence due to stale ingestion pipeline.",
+      "mitre_techniques": ["T1562"],
+      "description": "Log stream appears stale or lagging beyond configured threshold.",
+      "cooldown_seconds": 600,
+      "entity_fields": ["entity"]
+    }
+  }
+}
