@@ -14,6 +14,34 @@ Use this list so examiners and you agree on **what must exist** before scope cre
 | **Detection implementation** | Rule logic matches `rules.json` | `detector/detector.py` |
 | **Synthetic logs** | Auth / device / network JSON lines with scenario tags | `generator/*.py` |
 
+## Functional requirements baseline (FR1-FR11)
+
+Use this as the locked feature boundary for report/viva traceability.
+
+| ID | Requirement |
+|----|-------------|
+| **FR1** | The system shall ingest synthetic authentication and device heartbeat logs into OpenSearch in near real time. |
+| **FR2** | The system shall provide a dashboard showing authentication events, device activity, and active alerts in one interface. |
+| **FR3** | The system shall detect repeated failed logins within a defined time window and generate an alert. |
+| **FR4** | The system shall detect logins outside normal operating hours and generate an alert. |
+| **FR5** | The system shall detect when a monitored device stops sending heartbeat events for a defined period and generate an alert. |
+| **FR6** | The system shall assign severity labels to alerts. |
+| **FR7** | The system shall allow the analyst to inspect raw logs associated with a triggered alert. |
+| **FR8** | The system shall allow events and alerts to be filtered by time range. |
+| **FR9** | The system shall retain and support search of historical events for audit and evaluation. |
+| **FR10** | The system shall display which rule triggered an alert and why. |
+| **FR11** | The system shall provide a simplified health/status view for non-specialist stakeholders. |
+
+## Non-functional requirements baseline (NFR1-NFR5)
+
+| ID | Requirement |
+|----|-------------|
+| **NFR1** | The system should be deployable using documented steps and reproducible configuration. |
+| **NFR2** | The system shall use synthetic data only, in line with the project ethical approach. |
+| **NFR3** | The dashboard should allow key threat information to be understood quickly with minimal manual searching. |
+| **NFR4** | Alerts should appear within an acceptable short time after the triggering events. |
+| **NFR5** | Detection logic should be visible and understandable rather than black-box. |
+
 ## Operations & dashboards
 
 | Artefact | What “done” means | Command / location |

@@ -18,6 +18,22 @@ This mini-SIEM system provides:
 - **Pipeline health monitoring** for ingestion-lag detection
 - **Webhook notifications** for high-priority alert handling
 
+## Functional Requirements (Locked FR1-FR11)
+
+The project adopts the following functional requirements as the core scope baseline.
+
+- **FR1 — Real-time ingestion**: The system shall ingest synthetic authentication and device heartbeat logs into OpenSearch in near real time.
+- **FR2 — Unified monitoring dashboard**: The system shall provide a dashboard showing authentication events, device activity, and active alerts in one interface.
+- **FR3 — Brute-force detection**: The system shall detect repeated failed logins within a defined time window and generate an alert.
+- **FR4 — Unusual access detection**: The system shall detect logins outside normal operating hours and generate an alert.
+- **FR5 — Device outage detection**: The system shall detect when a monitored device stops sending heartbeat events for a defined period and generate an alert.
+- **FR6 — Severity classification**: The system shall assign severity labels to alerts.
+- **FR7 — Alert drill-down**: The system shall allow the analyst to inspect raw logs associated with a triggered alert.
+- **FR8 — Time-based filtering**: The system shall allow events and alerts to be filtered by time range.
+- **FR9 — Historical search**: The system shall retain and support search of historical events for audit and evaluation.
+- **FR10 — Explainable alerting**: The system shall display which rule triggered an alert and why.
+- **FR11 — Management overview**: The system shall provide a simplified health/status view for non-specialist stakeholders.
+
 ## Mentor checklist (A–D): what you can point to in the repo
 
 | Area | What examiners look for | Where it lives |
@@ -49,6 +65,14 @@ This project is intended to meet common FYP NFR expectations. Here is how each o
 | **NFR3 — Usability** | Threat picture visible quickly | OpenSearch **Dashboards** + **Academic SOC** (`scripts/seed_academic_dashboard.py`) + optional **Management Summary** (`scripts/seed_stakeholder_dashboards.py`) + **role views** (`scripts/seed_role_views.py`) + **investigation fields** on alerts for fast drill-down. |
 | **NFR4 — Performance** | Alerts soon after trigger | Ingestion: Fluent Bit **flush ~5s** + generator intervals (see `docker-compose` / generators). Detection: bounded by **`detector.py --interval`** (default 10s) plus OpenSearch query time; correlated rules need evidence in indices within their **window** (`detector/rules.json`). |
 | **NFR5 — Transparency** | Explainable, not black-box | Rules and thresholds live in **`detector/rules.json`**; detection code is explicit in **`detector/detector.py`**; each alert includes **`rule_id`**, **`rule_name`**, **`reason`**, and investigation hints. |
+
+### Locked NFR baseline (NFR1-NFR5)
+
+- **NFR1 — Reproducibility**: The system should be deployable using documented steps and reproducible configuration.
+- **NFR2 — Ethical safety**: The system shall use synthetic data only, in line with the project ethical approach.
+- **NFR3 — Usability**: The dashboard should allow key threat information to be understood quickly with minimal manual searching.
+- **NFR4 — Performance**: Alerts should appear within an acceptable short time after the triggering events.
+- **NFR5 — Transparency**: Detection logic should be visible and understandable rather than black-box.
 
 ### One-command bootstrap (reproducible)
 
@@ -209,6 +233,27 @@ The script prints an **Open** URL for Dashboards. By default it **skips** seedin
 ```bash
 python3 scripts/seed_stakeholder_dashboards.py --force
 ```
+
+### 8. Generate evidence pack (report/viva)
+
+Create a timestamped evidence bundle with metrics, backtest output, and index-count snapshots:
+
+```bash
+./scripts/run_evidence_pack.sh
+```
+
+Output folder format:
+
+```text
+evidence/<UTC_TIMESTAMP>/
+```
+
+Includes:
+- `summary.txt`
+- `evaluation_metrics_stdout.txt`
+- `evaluation_metrics.json`
+- `replay_backtest_stdout.txt`
+- `index_counts.json`
 
 Structured **Academic SOC** dashboard (mentor-style panel groups: Overview / Auth / Device / Alerts / Manager / health). Seeder requires data views `auth-logs-*`, `device-logs-*`, `network-logs-*`, `alerts-*`; optionally create **`detector-metrics-*`** (timestamp) for detector cycle / error-sum panels.
 

@@ -431,6 +431,7 @@ def main() -> int:
             "rule_id",
             "alert_correlation_id",
             "investigate_kuery",
+            "investigate_url",
         ],
     )
     ph_trend: Optional[str] = None
@@ -486,6 +487,36 @@ def main() -> int:
     )
     mg3 = ssd._create_vis_metric(base, "Acad — Manager — Critical alerts", alerts_id, "severity: critical")
     mg4 = ssd._create_vis_metric(base, "Acad — Manager — Failed auth (scope)", auth_id, "success: false")
+    ti_count = ssd._create_vis_metric(
+        base,
+        "Acad — Manager — Threat intel matched alerts",
+        alerts_id,
+        "threat_intel_match: true",
+    )
+    ti_trend = _create_vis_line_count_over_time(
+        base,
+        "Acad — Threat Intel Matches Over Time",
+        alerts_id,
+        "threat_intel_match: true",
+    )
+    s_ti = _create_saved_search(
+        base,
+        "Acad — Threat Intel Matches",
+        alerts_id,
+        "threat_intel_match: true",
+        [
+            "timestamp",
+            "severity",
+            "rule_id",
+            "rule_name",
+            "entity",
+            "source_ip",
+            "user",
+            "threat_intel_tags",
+            "confidence_score",
+            "reason",
+        ],
+    )
 
     # Strict vertical layout to guarantee no visual overlap.
     # Every panel sits on its own row band with explicit spacing.
@@ -519,9 +550,11 @@ def main() -> int:
         ("m3", "visualization", mg3, 36, 116, 12, 10),
         ("m4", "visualization", mg4, 0, 130, 24, 10),
         ("ph", "visualization", ph_trend, 24, 130, 24, 10),
+        ("ti1", "visualization", ti_count, 0, 142, 12, 10),
+        ("ti3", "visualization", ti_trend, 12, 142, 36, 10),
     ]
 
-    next_y = 144
+    next_y = 154
     if metrics_id and vis_err_sum and s_metrics:
         specs.extend(
             [
@@ -531,8 +564,13 @@ def main() -> int:
         )
         next_y += 16
 
-    # Keep the main alert evidence table at the very end only.
-    specs.append(("e3", "search", s_al, 0, next_y + 4, 48, 18))
+    # Place bottom tables using flowing Y coordinates so they never overlap optional blocks.
+    ti_table_y = next_y + 2
+    specs.append(("ti2", "search", s_ti, 0, ti_table_y, 48, 12))
+
+    # Keep the main alert evidence table at the very end only, with extra gap.
+    alert_table_y = ti_table_y + 14
+    specs.append(("e3", "search", s_al, 0, alert_table_y, 48, 18))
 
     dash_id = _create_dashboard(base, DASHBOARD_TITLE, specs, time_from="now/d", time_to="now")
     print("Done.")

@@ -1,0 +1,23 @@
+=== Evaluation Metrics ===
+Total alerts: 187
+Alerts written across cycles: 187
+Duplicates prevented: 59757
+Detector cycle errors: 0
+False-positive proxy rate: 0.000
+MTTR (seconds): N/A
+Alert detection_latency_seconds — n=187, mean=0.99, p50=0.92, p95=2.23
+Latency helper check (same source) — p50=0.92, p95=2.23
+Scenario pass rate (now-60m) — 2/4 = 0.500
+
+Alerts by rule:
+  ABNORMAL_TIME_001: 164
+  DEVICE_INACTIVITY_001: 12
+  BRUTE_FORCE_001: 9
+  PIPELINE_HEALTH_001: 2
+
+--- Usability & correctness evidence ---
+Task-based dashboard usability: see docs/EVALUATION_RUBRIC.md (record times + pass/fail).
+Scenario demos: docs/DEMO_SCENARIOS.md
+Deterministic rule firing: python3 scripts/replay_backtest.py
+
+Wrote JSON summary → /Users/himanshurana0015/Desktop/Final-Year-Project/evidence/20260505T113550Z/evaluation_metrics.json

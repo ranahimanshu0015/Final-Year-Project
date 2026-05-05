@@ -38,6 +38,7 @@ _PATCH_KEYS = (
     "investigate_data_view",
     "investigate_dql",
     "investigate_kuery",
+    "investigate_url",
     "investigate_time_from",
     "investigate_time_to",
     "investigate_steps",

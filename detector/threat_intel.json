@@ -1,0 +1,26 @@
+{
+  "deny": {
+    "source_ips": [
+      "203.0.113.10",
+      "198.51.100.20"
+    ],
+    "users": [
+      "admin"
+    ],
+    "device_ids": [
+      "plc-01",
+      "scada-01",
+      "scada-02",
+      "sensor-01"
+    ]
+  },
+  "allow": {
+    "source_ips": [
+      "10.0.1.10"
+    ],
+    "users": [
+      "viewer1"
+    ],
+    "device_ids": []
+  }
+}

@@ -30,11 +30,34 @@ def find_index_pattern_id(base: str, title: str) -> Optional[str]:
     return None
 
 
-def create_saved_search(base: str, title: str, index_id: str, columns, query: str) -> str:
+def find_saved_search_id(base: str, title: str) -> Optional[str]:
+    payload, _ = request_json(f"{base}/api/saved_objects/_find?type=search&per_page=1000")
+    for obj in payload.get("saved_objects", []):
+        if obj.get("attributes", {}).get("title") == title:
+            return obj.get("id")
+    return None
+
+
+def delete_saved_search_if_exists(base: str, title: str) -> None:
+    sid = find_saved_search_id(base, title)
+    if not sid:
+        return
+    request_json(f"{base}/api/saved_objects/search/{sid}", method="DELETE")
+
+
+def create_saved_search(
+    base: str,
+    title: str,
+    index_id: str,
+    columns,
+    query: str,
+    description: str = "Seeded role-based view",
+) -> str:
+    delete_saved_search_if_exists(base, title)
     body = {
         "attributes": {
             "title": title,
-            "description": "Seeded role-based view",
+            "description": description,
             "columns": columns,
             "sort": [["timestamp", "desc"]],
             "kibanaSavedObjectMeta": {
@@ -67,6 +90,11 @@ def main() -> int:
     base = args.dashboards_url.rstrip("/")
 
     alerts_id = find_index_pattern_id(base, "alerts-*")
+    auth_id = find_index_pattern_id(base, "auth-logs-*")
+    device_id = find_index_pattern_id(base, "device-logs-*")
+    network_id = find_index_pattern_id(base, "network-logs-*")
+    metrics_id = find_index_pattern_id(base, "detector-metrics-*")
+
     if not alerts_id:
         print("Missing alerts-* data view")
         return 1
@@ -93,10 +121,170 @@ def main() -> int:
         'status: ("resolved" or "false_positive")',
     )
 
+    discover_auth = None
+    if auth_id:
+        discover_auth = create_saved_search(
+            base,
+            "01 - Discover — Auth Investigation (High Value Fields)",
+            auth_id,
+            [
+                "timestamp",
+                "user",
+                "source_ip",
+                "device",
+                "success",
+                "status",
+                "reason",
+                "failure_reason",
+                "scenario_mode",
+                "session_id",
+            ],
+            "",
+            "Systematic auth investigation view with core identity and access fields.",
+        )
+        create_saved_search(
+            base,
+            "02 - Discover — Auth Suspicious Events (Priority View)",
+            auth_id,
+            [
+                "timestamp",
+                "user",
+                "source_ip",
+                "device",
+                "status",
+                "reason",
+                "failure_reason",
+                "scenario_mode",
+            ],
+            'success: false or scenario_mode: ("brute_force" or "abnormal_time")',
+            "Highlights failed and abnormal authentication events first for fast triage.",
+        )
+
+    discover_device = None
+    if device_id:
+        discover_device = create_saved_search(
+            base,
+            "03 - Discover — Device Monitoring (High Value Fields)",
+            device_id,
+            [
+                "timestamp",
+                "device_id",
+                "device_type",
+                "site",
+                "location",
+                "status",
+                "scenario_mode",
+                "cpu_usage",
+                "memory_usage",
+                "network_latency_ms",
+                "last_seen",
+            ],
+            "",
+            "Systematic device monitoring view for heartbeat, status, and telemetry.",
+        )
+        create_saved_search(
+            base,
+            "04 - Discover — Device Risk States (Priority View)",
+            device_id,
+            [
+                "timestamp",
+                "device_id",
+                "site",
+                "status",
+                "scenario_mode",
+                "network_latency_ms",
+                "last_seen",
+            ],
+            'status: ("offline" or "error" or "warning") or scenario_mode: "inactivity"',
+            "Highlights offline/error/warning and inactivity-related device events.",
+        )
+
+    discover_network = None
+    if network_id:
+        discover_network = create_saved_search(
+            base,
+            "05 - Discover — Network Monitoring (High Value Fields)",
+            network_id,
+            [
+                "timestamp",
+                "source_ip",
+                "destination_ip",
+                "protocol",
+                "port",
+                "connection_status",
+                "bytes_sent",
+                "bytes_received",
+                "scenario_mode",
+                "reason",
+            ],
+            "",
+            "Systematic network monitoring view with protocol, flow, and traffic context.",
+        )
+        create_saved_search(
+            base,
+            "06 - Discover — Network Suspicious Activity (Priority View)",
+            network_id,
+            [
+                "timestamp",
+                "source_ip",
+                "destination_ip",
+                "protocol",
+                "port",
+                "connection_status",
+                "bytes_sent",
+                "bytes_received",
+                "scenario_mode",
+            ],
+            'connection_status: ("blocked" or "reset" or "failed") or scenario_mode: ("anomaly" or "burst")',
+            "Highlights connection failures/blocks and anomalous network scenarios.",
+        )
+
+    discover_metrics = None
+    if metrics_id:
+        discover_metrics = create_saved_search(
+            base,
+            "07 - Discover — Detector Cycle Health (High Value Fields)",
+            metrics_id,
+            [
+                "timestamp",
+                "detection_cycle_interval_seconds",
+                "alerts_generated_count",
+                "alerts_written_count",
+                "duplicates_skipped_count",
+                "errors_count",
+            ],
+            "",
+            "Systematic detector health view to evaluate detection cycle performance.",
+        )
+        create_saved_search(
+            base,
+            "08 - Discover — Detector Errors & Drops (Priority View)",
+            metrics_id,
+            [
+                "timestamp",
+                "alerts_generated_count",
+                "alerts_written_count",
+                "duplicates_skipped_count",
+                "errors_count",
+            ],
+            "errors_count >= 1 or duplicates_skipped_count >= 1",
+            "Highlights detector errors and duplicate-heavy cycles for reliability checks.",
+        )
+
     print("Created role views:")
     print("  Analyst:", analyst)
     print("  Manager:", manager)
     print("  Auditor:", auditor)
+    if discover_auth:
+        print("  Discover auth:", discover_auth)
+    if discover_device:
+        print("  Discover device:", discover_device)
+    if discover_network:
+        print("  Discover network:", discover_network)
+    if discover_metrics:
+        print("  Discover detector metrics:", discover_metrics)
+    if not metrics_id:
+        print("  Note: detector-metrics-* data view not found; skipped detector health discover view.")
     return 0
 
 

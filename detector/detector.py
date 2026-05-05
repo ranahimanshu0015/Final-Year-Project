@@ -16,6 +16,7 @@ import time
 import uuid
 import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 from base64 import b64encode
 from datetime import datetime, timedelta, timezone
@@ -28,10 +29,12 @@ OPENSEARCH_USER = os.getenv("DETECTOR_OPENSEARCH_USER") or None
 OPENSEARCH_PASS = os.getenv("DETECTOR_OPENSEARCH_PASS") or None
 
 RULES_PATH = Path(os.getenv("DETECTOR_RULES_PATH", "detector/rules.json"))
+THREAT_INTEL_PATH = Path(os.getenv("DETECTOR_THREAT_INTEL_PATH", "detector/threat_intel.json"))
 WEBHOOK_URL = os.getenv("DETECTOR_WEBHOOK_URL", "").strip()
 WEBHOOK_MIN_INTERVAL_SECONDS = int(os.getenv("DETECTOR_WEBHOOK_MIN_INTERVAL_SECONDS", "120"))
 NOTIFY_MIN_SEVERITY = os.getenv("DETECTOR_NOTIFY_MIN_SEVERITY", "high").strip().lower()
 PIPELINE_STALL_THRESHOLD_SECONDS = int(os.getenv("DETECTOR_PIPELINE_STALL_THRESHOLD_SECONDS", "120"))
+INVESTIGATE_DASHBOARDS_URL = os.getenv("DETECTOR_DASHBOARDS_URL", "http://localhost:5601").rstrip("/")
 REQUEST_RETRIES = int(os.getenv("DETECTOR_REQUEST_RETRIES", "3"))
 REQUEST_RETRY_BACKOFF_SECONDS = float(os.getenv("DETECTOR_REQUEST_RETRY_BACKOFF_SECONDS", "0.5"))
 SLA_LOW_HOURS = int(os.getenv("DETECTOR_SLA_LOW_HOURS", "24"))
@@ -41,6 +44,7 @@ SLA_CRITICAL_HOURS = int(os.getenv("DETECTOR_SLA_CRITICAL_HOURS", "1"))
 
 _NOTIFY_CACHE: Dict[str, datetime] = {}
 _SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+_SEVERITY_BY_RANK = {v: k for k, v in _SEVERITY_RANK.items()}
 
 
 def _utc_now() -> datetime:
@@ -65,6 +69,20 @@ def _parse_iso(raw: Any) -> Optional[datetime]:
         return None
 
 
+def _rison_quote(raw: str) -> str:
+    # Basic quote escape for rison string literals in Dashboards URL state.
+    return raw.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _build_discover_url(kuery: str, time_from: str, time_to: str) -> str:
+    q = _rison_quote(kuery or "")
+    f = _rison_quote(time_from)
+    t = _rison_quote(time_to)
+    rison = f"_g=(time:(from:'{f}',to:'{t}'))&_a=(query:(language:kuery,query:'{q}'))"
+    safe_chars = "():,'!"
+    return f"{INVESTIGATE_DASHBOARDS_URL}/app/discover#/?{urllib.parse.quote(rison, safe=safe_chars)}"
+
+
 def load_rules(path: Path) -> Dict[str, Dict[str, Any]]:
     if not path.exists():
         raise FileNotFoundError(f"Rules file not found: {path}")
@@ -75,6 +93,30 @@ def load_rules(path: Path) -> Dict[str, Dict[str, Any]]:
     if not isinstance(rules, dict):
         raise ValueError("rules must be an object keyed by rule_id")
     return rules
+
+
+def load_threat_intel(path: Path) -> Dict[str, Dict[str, set]]:
+    """
+    Load optional allow/deny lists for contextual enrichment.
+    Expected shape:
+    {
+      "deny": {"source_ips": [], "users": [], "device_ids": []},
+      "allow": {"source_ips": [], "users": [], "device_ids": []}
+    }
+    """
+    empty = {
+        "deny": {"source_ips": set(), "users": set(), "device_ids": set()},
+        "allow": {"source_ips": set(), "users": set(), "device_ids": set()},
+    }
+    if not path.exists():
+        return empty
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for scope in ("deny", "allow"):
+        section = payload.get(scope) or {}
+        for key in ("source_ips", "users", "device_ids"):
+            vals = section.get(key) or []
+            empty[scope][key] = {str(v).strip().lower() for v in vals if str(v).strip()}
+    return empty
 
 
 def make_request(url: str, method: str = "GET", data: Dict[str, Any] = None, auth=None, timeout: int = 10):
@@ -277,6 +319,68 @@ def enrich_alert_presentation(alert: Dict[str, Any]) -> Dict[str, Any]:
     return alert
 
 
+def _bump_severity(sev: str, steps: int = 1) -> str:
+    rank = _SEVERITY_RANK.get(str(sev).lower(), 1)
+    return _SEVERITY_BY_RANK.get(min(4, rank + max(1, steps)), "critical")
+
+
+def attach_threat_intel_fields(alert: Dict[str, Any], intel: Dict[str, Dict[str, set]]) -> None:
+    """Tag alerts with allow/deny-list context and confidence boost."""
+    deny = intel.get("deny") or {}
+    allow = intel.get("allow") or {}
+    src_ip = str(alert.get("source_ip") or "").strip().lower()
+    user = str(alert.get("user") or "").strip().lower()
+    device_id = str(alert.get("device_id") or "").strip().lower()
+
+    tags: List[str] = []
+    deny_hit = False
+    allow_hit = False
+
+    if src_ip and src_ip in (deny.get("source_ips") or set()):
+        tags.append("deny:source_ip")
+        deny_hit = True
+    if user and user in (deny.get("users") or set()):
+        tags.append("deny:user")
+        deny_hit = True
+    if device_id and device_id in (deny.get("device_ids") or set()):
+        tags.append("deny:device_id")
+        deny_hit = True
+
+    if src_ip and src_ip in (allow.get("source_ips") or set()):
+        tags.append("allow:source_ip")
+        allow_hit = True
+    if user and user in (allow.get("users") or set()):
+        tags.append("allow:user")
+        allow_hit = True
+    if device_id and device_id in (allow.get("device_ids") or set()):
+        tags.append("allow:device_id")
+        allow_hit = True
+
+    if not tags:
+        alert["threat_intel_match"] = False
+        return
+
+    alert["threat_intel_match"] = True
+    alert["threat_intel_tags"] = tags
+    alert["threat_intel_source"] = "local_lists"
+
+    # Default confidence if model/rule doesn't provide one
+    try:
+        base_conf = float(alert.get("confidence_score", 0.7))
+    except (TypeError, ValueError):
+        base_conf = 0.7
+
+    if deny_hit:
+        alert["confidence_score"] = min(1.0, base_conf + 0.2)
+        alert["severity"] = _bump_severity(str(alert.get("severity", "low")), steps=1)
+        reason = str(alert.get("reason", ""))
+        suffix = f" Threat intel deny-list match ({', '.join([t for t in tags if t.startswith('deny:')])})."
+        if suffix.strip() not in reason:
+            alert["reason"] = (reason + suffix).strip()
+    elif allow_hit:
+        alert["confidence_score"] = max(0.0, base_conf - 0.1)
+
+
 def investigation_hints_for_alert(alert: Dict[str, Any], rules: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     now = _utc_now()
     rid = alert.get("rule_id")
@@ -417,6 +521,11 @@ def investigation_hints_for_alert(alert: Dict[str, Any], rules: Dict[str, Dict[s
     else:
         hints["explain_summary"] = f"Rule {rid}: see rule_name, reason, and entity on this alert."
         hints["investigate_steps"] = "Open alerts-* in Discover and filter by rule_id + entity."
+    kuery = str(hints.get("investigate_kuery") or "").strip()
+    t_from = str(hints.get("investigate_time_from") or "").strip()
+    t_to = str(hints.get("investigate_time_to") or "").strip()
+    if t_from and t_to:
+        hints["investigate_url"] = _build_discover_url(kuery, t_from, t_to)
     return hints
 
 
@@ -957,6 +1066,7 @@ def attach_mitre_and_risk_fields(alert: Dict[str, Any], rules: Dict[str, Dict[st
 def _process_and_write_alerts(
     alerts: List[Dict[str, Any]],
     rules: Dict[str, Dict[str, Any]],
+    threat_intel: Dict[str, Dict[str, set]],
 ) -> Tuple[int, int]:
     """Persist alerts (dedupe, enrich, write). Returns (written_count, duplicates_skipped)."""
     written_count = 0
@@ -974,6 +1084,7 @@ def _process_and_write_alerts(
         alert.update(with_lifecycle_fields(alert))
         alert.update(investigation_hints_for_alert(alert, rules))
         attach_mitre_and_risk_fields(alert, rules)
+        attach_threat_intel_fields(alert, threat_intel)
         enrich_alert_presentation(alert)
         if write_document("alerts", alert):
             written_count += 1
@@ -1003,7 +1114,11 @@ def write_cycle_metrics(
     write_document("detector-metrics", doc)
 
 
-def run_detection_cycle(rules: Dict[str, Dict[str, Any]], interval_seconds: int) -> None:
+def run_detection_cycle(
+    rules: Dict[str, Dict[str, Any]],
+    interval_seconds: int,
+    threat_intel: Dict[str, Dict[str, set]],
+) -> None:
     cycle_started = _utc_now()
     print(f"[{cycle_started.strftime('%Y-%m-%d %H:%M:%S')}] Running detection cycle...")
     errors_count = 0
@@ -1015,13 +1130,13 @@ def run_detection_cycle(rules: Dict[str, Dict[str, Any]], interval_seconds: int)
         primary.extend(detect_device_inactivity(rules))
         primary.extend(detect_pipeline_health(rules))
 
-        w1, s1 = _process_and_write_alerts(primary, rules)
+        w1, s1 = _process_and_write_alerts(primary, rules, threat_intel)
 
         # Correlation reads alerts-* for BRUTE + ABNORMAL; those must be indexed first.
         correlated: List[Dict[str, Any]] = []
         correlated.extend(detect_correlated_attack(rules))
         correlated.extend(detect_correlated_attack_with_device(rules))
-        w2, s2 = _process_and_write_alerts(correlated, rules)
+        w2, s2 = _process_and_write_alerts(correlated, rules, threat_intel)
 
         generated_count = len(primary) + len(correlated)
         written_count = w1 + w2
@@ -1052,18 +1167,23 @@ def main() -> None:
     OPENSEARCH_USER = args.opensearch_user
     OPENSEARCH_PASS = args.opensearch_pass
     rules = load_rules(Path(args.rules_file))
+    threat_intel = load_threat_intel(THREAT_INTEL_PATH)
 
     print("Starting threat detector (extended)")
     print(f"OpenSearch: {OPENSEARCH_HOST}")
     print(f"Detection interval: {args.interval}s")
     print(f"Rules loaded: {', '.join(sorted(rules.keys()))}")
+    if THREAT_INTEL_PATH.exists():
+        print(f"Threat intel: loaded from {THREAT_INTEL_PATH}")
+    else:
+        print("Threat intel: not configured (optional)")
     if WEBHOOK_URL:
         print("Webhook notifications: enabled")
     print("\nPress Ctrl+C to stop\n")
 
     try:
         while True:
-            run_detection_cycle(rules, args.interval)
+            run_detection_cycle(rules, args.interval, threat_intel)
             time.sleep(args.interval)
     except KeyboardInterrupt:
         print("\nStopping detector...")

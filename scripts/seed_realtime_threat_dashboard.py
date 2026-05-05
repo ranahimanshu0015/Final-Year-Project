@@ -171,6 +171,7 @@ def _create_vis_data_table_active_alerts(base: str, title: str, index_id: str) -
         _top_hit_metric("11", "status", label="status"),
         _top_hit_metric("12", "owner", label="owner"),
         _top_hit_metric("13", "sla_due_at", label="sla_due_at"),
+        _top_hit_metric("14", "investigate_url", label="investigate_url"),
     ]
     vis_state = {
         "title": title,

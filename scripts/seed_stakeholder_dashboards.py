@@ -525,6 +525,7 @@ def main() -> int:
             "investigate_data_view",
             "investigate_dql",
             "investigate_kuery",
+            "investigate_url",
             "investigate_steps",
         ],
     )

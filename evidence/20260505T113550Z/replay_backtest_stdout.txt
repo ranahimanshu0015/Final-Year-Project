@@ -1,0 +1,13 @@
+service "log-generators" is not running
+Traceback (most recent call last):
+  File "/Users/himanshurana0015/Desktop/Final-Year-Project/scripts/replay_backtest.py", line 223, in <module>
+    raise SystemExit(main())
+  File "/Users/himanshurana0015/Desktop/Final-Year-Project/scripts/replay_backtest.py", line 186, in main
+    inject_bruteforce()
+  File "/Users/himanshurana0015/Desktop/Final-Year-Project/scripts/replay_backtest.py", line 72, in inject_bruteforce
+    docker_exec_python(code)
+  File "/Users/himanshurana0015/Desktop/Final-Year-Project/scripts/replay_backtest.py", line 28, in docker_exec_python
+    subprocess.check_call(cmd)
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 373, in check_call
+    raise CalledProcessError(retcode, cmd)
+subprocess.CalledProcessError: Command '['docker', 'compose', 'exec', '-T', 'log-generators', 'python3', '-c', "\nimport json\nfrom datetime import datetime, timezone\nt=datetime.now(timezone.utc).isoformat()\nwith open('/logs/auth-logs.jsonl','a') as f:\n    for i in range(12):\n        f.write(json.dumps({\n            'timestamp': t, 'event_type': 'authentication',\n            'user': 'backtest_user', 'source_ip': '10.88.88.10', 'device': 'hmi-01',\n            'success': False, 'failure_reason': 'invalid_password', 'session_id': f'bt-bf-{i}'\n        }) + '\\n')\n"]' returned non-zero exit status 1.
