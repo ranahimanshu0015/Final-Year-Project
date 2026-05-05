@@ -81,6 +81,7 @@ def main() -> int:
 
     doc = {
         "status": args.status,
+        "alert_status": args.status,
         "status_display": _STATUS_DISPLAY.get(
             args.status, args.status.replace("_", " ").title()
         ),

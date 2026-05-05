@@ -1,0 +1,166 @@
+{
+  "generated_at": "2026-05-05T14:43:31.490571+00:00",
+  "opensearch": "http://localhost:9200",
+  "reproducibility": {
+    "required_paths": [
+      "docker-compose.yml",
+      ".env.example",
+      "scripts/bootstrap_stack.sh",
+      "scripts/setup_indices.py",
+      "scripts/run_evidence_pack.sh",
+      "detector/rules.json"
+    ],
+    "missing_paths": [],
+    "status": "pass"
+  },
+  "rule_design": {
+    "rule_count": 8,
+    "rules": [
+      {
+        "rule_id": "ABNORMAL_TIME_001",
+        "name": "Abnormal Access Time Detection",
+        "severity": "medium",
+        "risk_score": 6,
+        "window_seconds": 900,
+        "failure_threshold": null,
+        "inactivity_threshold_seconds": null,
+        "cooldown_seconds": 900,
+        "entity_fields": [
+          "user",
+          "source_ip"
+        ]
+      },
+      {
+        "rule_id": "BRUTE_FORCE_001",
+        "name": "Brute-Force Attack Detection",
+        "severity": "high",
+        "risk_score": 9,
+        "window_seconds": 120,
+        "failure_threshold": 5,
+        "inactivity_threshold_seconds": null,
+        "cooldown_seconds": 300,
+        "entity_fields": [
+          "source_ip",
+          "user"
+        ]
+      },
+      {
+        "rule_id": "CORRELATED_ATTACK_001",
+        "name": "Correlated Multi-Step Attack Detection",
+        "severity": "critical",
+        "risk_score": 10,
+        "window_seconds": 600,
+        "failure_threshold": null,
+        "inactivity_threshold_seconds": null,
+        "cooldown_seconds": 600,
+        "entity_fields": [
+          "source_ip"
+        ]
+      },
+      {
+        "rule_id": "CORRELATED_ATTACK_DEVICE_001",
+        "name": "Correlated Multi-Signal Attack with Device Degradation",
+        "severity": "critical",
+        "risk_score": 10,
+        "window_seconds": 600,
+        "failure_threshold": null,
+        "inactivity_threshold_seconds": null,
+        "cooldown_seconds": 600,
+        "entity_fields": [
+          "source_ip"
+        ]
+      },
+      {
+        "rule_id": "DEVICE_INACTIVITY_001",
+        "name": "Device Inactivity Detection",
+        "severity": "high",
+        "risk_score": 8,
+        "window_seconds": null,
+        "failure_threshold": null,
+        "inactivity_threshold_seconds": 120,
+        "cooldown_seconds": 900,
+        "entity_fields": [
+          "device_id"
+        ]
+      },
+      {
+        "rule_id": "MISSING_REQUIRED_FIELDS_001",
+        "name": "Missing Required Fields Guardrail",
+        "severity": "medium",
+        "risk_score": 6,
+        "window_seconds": 900,
+        "failure_threshold": null,
+        "inactivity_threshold_seconds": null,
+        "cooldown_seconds": 600,
+        "entity_fields": [
+          "entity"
+        ]
+      },
+      {
+        "rule_id": "PARSER_FAILURE_001",
+        "name": "Parser / Schema Drift Detection",
+        "severity": "medium",
+        "risk_score": 6,
+        "window_seconds": 900,
+        "failure_threshold": null,
+        "inactivity_threshold_seconds": null,
+        "cooldown_seconds": 600,
+        "entity_fields": [
+          "entity"
+        ]
+      },
+      {
+        "rule_id": "PIPELINE_HEALTH_001",
+        "name": "Ingestion Pipeline Health Degradation",
+        "severity": "medium",
+        "risk_score": 5,
+        "window_seconds": null,
+        "failure_threshold": null,
+        "inactivity_threshold_seconds": null,
+        "cooldown_seconds": 600,
+        "entity_fields": [
+          "entity"
+        ]
+      }
+    ]
+  },
+  "reliability": {
+    "cycles": 1621,
+    "alerts_generated_sum": 61633,
+    "alerts_written_sum": 256,
+    "duplicates_skipped_sum": 61374,
+    "errors_sum": 0,
+    "dedup_prevention_ratio": 0.9958461788090216
+  },
+  "professionalism": {
+    "checks": {
+      "env_example_present": true,
+      "no_plaintext_password_in_env_example": false,
+      "docker_uses_named_services": true,
+      "rules_json_present": true
+    },
+    "status": "warn"
+  },
+  "viva_checklist": [
+    {
+      "scenario": "Normal baseline traffic",
+      "expected_result": "Low alert volume, stable ingestion, no critical spikes"
+    },
+    {
+      "scenario": "Brute-force attempts",
+      "expected_result": "BRUTE_FORCE_001 alert with clear reason and entity"
+    },
+    {
+      "scenario": "Off-hours successful login",
+      "expected_result": "ABNORMAL_TIME_001 alert with explainable timing context"
+    },
+    {
+      "scenario": "Device heartbeat outage",
+      "expected_result": "DEVICE_INACTIVITY_001 alert with inactive_seconds evidence"
+    },
+    {
+      "scenario": "Correlated multi-step attack",
+      "expected_result": "CORRELATED_ATTACK_001/DEVICE_001 critical signal appears"
+    }
+  ]
+}

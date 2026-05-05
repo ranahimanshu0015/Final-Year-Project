@@ -17,6 +17,7 @@ INTERNAL_IPS = ["10.0.1.10", "10.0.1.11", "10.0.2.20", "10.0.2.21", "10.0.3.30"]
 EXTERNAL_IPS = ["203.0.113.10", "198.51.100.20", "192.0.2.50"]
 PORTS = [80, 443, 22, 8080, 3306, 5432]
 PROTOCOLS = ["TCP", "UDP"]
+SERVICE_BY_PORT = {80: "HTTP", 443: "HTTPS", 22: "SSH", 8080: "HTTP_ALT", 3306: "MYSQL", 5432: "POSTGRES"}
 
 
 def utc_now() -> datetime:
@@ -32,6 +33,26 @@ def generate_network_event(timestamp: datetime):
     bytes_sent = random.randint(100, 10000)
     bytes_received = random.randint(100, 50000)
     
+    connection_status = random.choice(["established", "closed", "timeout"])
+    scenario_mode = "anomaly" if bytes_sent >= 7000 else "normal"
+    bytes_total = bytes_sent + bytes_received
+    service_name = SERVICE_BY_PORT.get(port, "UNKNOWN")
+    is_external_destination = dst_ip in EXTERNAL_IPS
+    direction = "internal_to_external" if is_external_destination else "internal_to_internal"
+    risk_score = 20 if scenario_mode == "normal" else 70
+    severity = "low" if scenario_mode == "normal" else "medium"
+    reason = "normal_network_flow" if scenario_mode == "normal" else "high_egress_flow"
+    highlight_level = "high" if (bytes_sent >= 7000 or connection_status == "timeout") else "info"
+    analyst_summary = (
+        f"Network flow {src_ip} -> {dst_ip}:{port}/{protocol}, "
+        f"bytes_total={bytes_total}, status={connection_status}."
+    )
+    analyst_action = (
+        "Check for suspicious egress / burst behavior from source IP."
+        if bytes_sent >= 7000
+        else ("Validate connection timeout patterns." if connection_status == "timeout" else "No immediate action.")
+    )
+
     return {
         "timestamp": timestamp.isoformat(),
         "event_type": "network_connection",
@@ -39,10 +60,20 @@ def generate_network_event(timestamp: datetime):
         "destination_ip": dst_ip,
         "protocol": protocol,
         "port": port,
+        "service_name": service_name,
         "bytes_sent": bytes_sent,
         "bytes_received": bytes_received,
-        "connection_status": random.choice(["established", "closed", "timeout"]),
-        "scenario_mode": "normal",
+        "bytes_total": bytes_total,
+        "connection_status": connection_status,
+        "direction": direction,
+        "is_external_destination": is_external_destination,
+        "risk_score": risk_score,
+        "severity": severity,
+        "reason": reason,
+        "scenario_mode": scenario_mode,
+        "highlight_level": highlight_level,
+        "analyst_summary": analyst_summary,
+        "analyst_action": analyst_action,
     }
 
 

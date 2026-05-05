@@ -1,0 +1,15 @@
+Evidence pack timestamp (UTC): 20260505T142318Z
+Workspace: /Users/himanshurana0015/Desktop/Final-Year-Project
+OpenSearch: http://localhost:9200
+Dashboards: http://localhost:5601
+Git commit:
+83945de2e4b2c8fd55ffa8699966155dc205999c
+
+Files generated:
+evaluation_metrics.json
+evaluation_metrics_stdout.txt
+examiner_mode_report.json
+examiner_mode_report.md
+index_counts.json
+replay_backtest_stdout.txt
+summary.txt

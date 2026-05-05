@@ -254,6 +254,8 @@ Includes:
 - `evaluation_metrics.json`
 - `replay_backtest_stdout.txt`
 - `index_counts.json`
+- `examiner_mode_report.json`
+- `examiner_mode_report.md` (reproducibility, reliability, rule transparency, viva checklist)
 
 Structured **Academic SOC** dashboard (mentor-style panel groups: Overview / Auth / Device / Alerts / Manager / health). Seeder requires data views `auth-logs-*`, `device-logs-*`, `network-logs-*`, `alerts-*`; optionally create **`detector-metrics-*`** (timestamp) for detector cycle / error-sum panels.
 

@@ -45,6 +45,7 @@ SLA_CRITICAL_HOURS = int(os.getenv("DETECTOR_SLA_CRITICAL_HOURS", "1"))
 _NOTIFY_CACHE: Dict[str, datetime] = {}
 _SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 _SEVERITY_BY_RANK = {v: k for k, v in _SEVERITY_RANK.items()}
+MAX_EVIDENCE_EVENTS = 5
 
 
 def _utc_now() -> datetime:
@@ -282,6 +283,8 @@ def with_lifecycle_fields(alert: Dict[str, Any]) -> Dict[str, Any]:
     due_at = created_at + timedelta(hours=max(1, sla_hours))
 
     alert.setdefault("status", "new")
+    # Alias for report wording / external rubric expectations.
+    alert.setdefault("alert_status", alert.get("status", "new"))
     alert.setdefault("owner", "unassigned")
     alert.setdefault("notes", "")
     alert.setdefault("resolution_time", None)
@@ -308,6 +311,7 @@ def enrich_alert_presentation(alert: Dict[str, Any]) -> Dict[str, Any]:
     else:
         alert["severity_band"] = "low"
     raw_status = str(alert.get("status", "new"))
+    alert["alert_status"] = raw_status
     display_map = {
         "new": "New",
         "triaged": "Under review",
@@ -317,6 +321,39 @@ def enrich_alert_presentation(alert: Dict[str, Any]) -> Dict[str, Any]:
     }
     alert["status_display"] = display_map.get(raw_status, raw_status.replace("_", " ").title())
     return alert
+
+
+def attach_explainability_fields(alert: Dict[str, Any]) -> None:
+    """
+    Ensure every alert carries clear analyst-facing explainability fields:
+    what happened, why flagged, evidence, and next action.
+    """
+    rule_name = str(alert.get("rule_name") or alert.get("rule_id") or "Unknown rule")
+    entity = str(alert.get("entity") or "unknown entity")
+    ts = str(alert.get("timestamp") or "")
+    reason = str(alert.get("reason") or "").strip()
+    summary = str(alert.get("explain_summary") or "").strip()
+    steps = str(alert.get("investigate_steps") or "").strip()
+    evidence = alert.get("supporting_events")
+    if not isinstance(evidence, list):
+        evidence = []
+
+    alert["what_happened"] = (
+        f"{rule_name} triggered for {entity}" + (f" at {ts}." if ts else ".")
+    )
+    alert["why_flagged"] = summary or reason or f"Rule logic for {rule_name} matched configured thresholds."
+    # Keep explainability evidence concise in _source to avoid very long duplicated payloads.
+    alert["evidence"] = evidence[:MAX_EVIDENCE_EVENTS]
+    alert["evidence_summary"] = (
+        f"{len(evidence)} supporting raw event(s) attached for investigation."
+        if evidence
+        else "No supporting raw events attached."
+    )
+    # Keep existing next_action if present; otherwise derive a clear action from investigate_steps.
+    alert.setdefault(
+        "next_action",
+        steps or "Open the linked data view and validate the supporting events before triage.",
+    )
 
 
 def _bump_severity(sev: str, steps: int = 1) -> str:
@@ -518,6 +555,23 @@ def investigation_hints_for_alert(alert: Dict[str, Any], rules: Dict[str, Dict[s
                 ),
             }
         )
+    elif rid in ("PARSER_FAILURE_001", "MISSING_REQUIRED_FIELDS_001"):
+        hints.update(
+            {
+                "explain_summary": (
+                    "Data quality guardrail detected malformed or incomplete ingested documents in recent windows."
+                ),
+                "investigate_data_view": "auth-logs-*",
+                "investigate_dql": "",
+                "investigate_kuery": "",
+                "investigate_time_from": (now - timedelta(hours=2)).isoformat(),
+                "investigate_time_to": now.isoformat(),
+                "investigate_steps": (
+                    "Open Discover for affected stream, inspect missing field counts and parser output; "
+                    "check fluent-bit parser config and generator payload schema."
+                ),
+            }
+        )
     else:
         hints["explain_summary"] = f"Rule {rid}: see rule_name, reason, and entity on this alert."
         hints["investigate_steps"] = "Open alerts-* in Discover and filter by rule_id + entity."
@@ -582,7 +636,7 @@ def detect_brute_force(rules: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]
                     "user": user,
                     "event_count": count,
                     "window_seconds": int(rule["window_seconds"]),
-                    "raw_event_timestamps": ts_list[:10],
+                    "raw_event_timestamps": ts_list[:MAX_EVIDENCE_EVENTS],
                 }
             )
     return alerts
@@ -742,6 +796,114 @@ def detect_pipeline_health(rules: Dict[str, Dict[str, Any]]) -> List[Dict[str, A
             "ingestion_lag_seconds": lag_map,
         }
     ]
+
+
+def detect_parser_failures(rules: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    if "PARSER_FAILURE_001" not in rules:
+        return []
+    rule = rules["PARSER_FAILURE_001"]
+    now = _utc_now()
+    window_start = now - timedelta(seconds=int(rule.get("window_seconds", 900)))
+    ratio_threshold = float(rule.get("missing_ratio_threshold", 0.2))
+
+    stream_specs = [
+        ("auth-logs-*", "auth", ["event_type", "user", "source_ip"]),
+        ("device-logs-*", "device", ["event_type", "device_id", "status"]),
+        ("network-logs-*", "network", ["event_type", "source_ip", "destination_ip"]),
+    ]
+    alerts: List[Dict[str, Any]] = []
+    for index_pattern, label, core_fields in stream_specs:
+        aggs = query_search_agg(
+            index_pattern,
+            {"range": {"timestamp": {"gte": window_start.isoformat()}}},
+            {
+                "total_docs": {"value_count": {"field": "timestamp"}},
+                "missing_any_core": {
+                    "filter": {
+                        "bool": {
+                            "should": [{"bool": {"must_not": {"exists": {"field": f}}}} for f in core_fields],
+                            "minimum_should_match": 1,
+                        }
+                    }
+                },
+            },
+        )
+        total_docs = int((aggs.get("total_docs") or {}).get("value") or 0)
+        missing_docs = int((aggs.get("missing_any_core") or {}).get("doc_count") or 0)
+        if total_docs <= 0:
+            continue
+        ratio = missing_docs / total_docs
+        if ratio < ratio_threshold:
+            continue
+        alerts.append(
+            {
+                "timestamp": now.isoformat(),
+                "rule_id": "PARSER_FAILURE_001",
+                "rule_name": rule["name"],
+                "severity": rule["severity"],
+                "description": rule["description"],
+                "reason": (
+                    f"Parser/schema drift suspected in {label}: {missing_docs}/{total_docs} "
+                    f"recent docs missing at least one core field ({', '.join(core_fields)})."
+                ),
+                "entity": f"pipeline:{label}",
+                "missing_fields": core_fields,
+                "missing_docs_count": missing_docs,
+                "total_docs_count": total_docs,
+                "missing_ratio": round(ratio, 4),
+            }
+        )
+    return alerts
+
+
+def detect_missing_required_fields(rules: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    if "MISSING_REQUIRED_FIELDS_001" not in rules:
+        return []
+    rule = rules["MISSING_REQUIRED_FIELDS_001"]
+    now = _utc_now()
+    window_start = now - timedelta(seconds=int(rule.get("window_seconds", 900)))
+    missing_threshold = int(rule.get("missing_count_threshold", 5))
+    stream_specs = [
+        ("auth-logs-*", "auth", ["event_type", "user", "source_ip", "success"]),
+        ("device-logs-*", "device", ["event_type", "device_id", "status", "last_seen"]),
+        ("network-logs-*", "network", ["event_type", "source_ip", "destination_ip", "protocol"]),
+    ]
+    alerts: List[Dict[str, Any]] = []
+    for index_pattern, label, required_fields in stream_specs:
+        missing_counts: Dict[str, int] = {}
+        for field in required_fields:
+            aggs = query_search_agg(
+                index_pattern,
+                {"range": {"timestamp": {"gte": window_start.isoformat()}}},
+                {"missing_field": {"filter": {"bool": {"must_not": {"exists": {"field": field}}}}}},
+            )
+            missing_counts[field] = int((aggs.get("missing_field") or {}).get("doc_count") or 0)
+
+        # Timestamp-missing docs cannot be time-filtered by timestamp range; check recent ingest via _id sort.
+        ts_missing_query = {"bool": {"must_not": {"exists": {"field": "timestamp"}}}}
+        ts_missing_hits = query_opensearch(index_pattern, ts_missing_query, size=200)
+        missing_counts["timestamp"] = len(ts_missing_hits)
+
+        bad = {k: v for k, v in missing_counts.items() if v >= missing_threshold}
+        if not bad:
+            continue
+        alerts.append(
+            {
+                "timestamp": now.isoformat(),
+                "rule_id": "MISSING_REQUIRED_FIELDS_001",
+                "rule_name": rule["name"],
+                "severity": rule["severity"],
+                "description": rule["description"],
+                "reason": (
+                    f"Missing required fields in {label} stream above threshold: "
+                    + ", ".join([f"{k}={v}" for k, v in bad.items()])
+                ),
+                "entity": f"pipeline:{label}",
+                "missing_field_counts": bad,
+                "window_seconds": int(rule.get("window_seconds", 900)),
+            }
+        )
+    return alerts
 
 
 def detect_correlated_attack(rules: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -945,7 +1107,7 @@ def attach_supporting_events(alert: Dict[str, Any], rules: Dict[str, Dict[str, A
                 }
             }
             evs = query_opensearch(rule["index_pattern"], q, size=12)
-            alert["supporting_events"] = [_clip_log_fields(e) for e in evs]
+            alert["supporting_events"] = [_clip_log_fields(e) for e in evs][:MAX_EVIDENCE_EVENTS]
         elif rid == "ABNORMAL_TIME_001":
             rule = rules["ABNORMAL_TIME_001"]
             ev_ts = _parse_iso(alert.get("event_timestamp"))
@@ -965,7 +1127,7 @@ def attach_supporting_events(alert: Dict[str, Any], rules: Dict[str, Dict[str, A
                 }
             }
             evs = query_opensearch(rule["index_pattern"], q, size=8)
-            alert["supporting_events"] = [_clip_log_fields(e) for e in evs]
+            alert["supporting_events"] = [_clip_log_fields(e) for e in evs][:MAX_EVIDENCE_EVENTS]
         elif rid == "DEVICE_INACTIVITY_001":
             rule = rules["DEVICE_INACTIVITY_001"]
             window_start = now - timedelta(seconds=int(rule["search_window_seconds"]))
@@ -978,7 +1140,7 @@ def attach_supporting_events(alert: Dict[str, Any], rules: Dict[str, Dict[str, A
                 }
             }
             evs = query_opensearch(rule["index_pattern"], q, size=8)
-            alert["supporting_events"] = [_clip_log_fields(e) for e in evs]
+            alert["supporting_events"] = [_clip_log_fields(e) for e in evs][:MAX_EVIDENCE_EVENTS]
         elif rid == "CORRELATED_ATTACK_001":
             rule = rules["CORRELATED_ATTACK_001"]
             window_start = now - timedelta(seconds=int(rule["window_seconds"]))
@@ -1004,7 +1166,7 @@ def attach_supporting_events(alert: Dict[str, Any], rules: Dict[str, Dict[str, A
             }
             auth_evs = query_opensearch("auth-logs-*", auth_q, size=6)
             net_evs = query_opensearch("network-logs-*", net_q, size=6)
-            alert["supporting_events"] = [_clip_log_fields(e) for e in auth_evs + net_evs]
+            alert["supporting_events"] = [_clip_log_fields(e) for e in auth_evs + net_evs][:MAX_EVIDENCE_EVENTS]
         elif rid == "CORRELATED_ATTACK_DEVICE_001":
             rule = rules["CORRELATED_ATTACK_DEVICE_001"]
             window_start = now - timedelta(seconds=int(rule["window_seconds"]))
@@ -1039,7 +1201,9 @@ def attach_supporting_events(alert: Dict[str, Any], rules: Dict[str, Dict[str, A
             auth_evs = query_opensearch("auth-logs-*", auth_q, size=4)
             net_evs = query_opensearch("network-logs-*", net_q, size=4)
             dev_evs = query_opensearch("device-logs-*", dev_q, size=4)
-            alert["supporting_events"] = [_clip_log_fields(e) for e in auth_evs + net_evs + dev_evs]
+            alert["supporting_events"] = [_clip_log_fields(e) for e in auth_evs + net_evs + dev_evs][
+                :MAX_EVIDENCE_EVENTS
+            ]
         else:
             alert["supporting_events"] = []
     except Exception as exc:
@@ -1085,6 +1249,7 @@ def _process_and_write_alerts(
         alert.update(investigation_hints_for_alert(alert, rules))
         attach_mitre_and_risk_fields(alert, rules)
         attach_threat_intel_fields(alert, threat_intel)
+        attach_explainability_fields(alert)
         enrich_alert_presentation(alert)
         if write_document("alerts", alert):
             written_count += 1
@@ -1101,6 +1266,19 @@ def write_cycle_metrics(
     duplicates_skipped: int,
     errors_count: int,
 ) -> None:
+    health_status = "healthy"
+    if errors_count > 0:
+        health_status = "critical"
+    elif duplicates_skipped > 0:
+        health_status = "warning"
+    analyst_summary = (
+        f"Detector cycle: generated={generated}, written={written}, duplicates={duplicates_skipped}, errors={errors_count}."
+    )
+    analyst_action = (
+        "Investigate detector/runtime errors immediately."
+        if errors_count > 0
+        else ("Review duplicate suppression volume and tune cooldowns if needed." if duplicates_skipped > 0 else "No immediate action.")
+    )
     doc = {
         "timestamp": _utc_now().isoformat(),
         "cycle_started_at": cycle_started_at.isoformat(),
@@ -1110,6 +1288,10 @@ def write_cycle_metrics(
         "alerts_written_count": written,
         "duplicates_skipped_count": duplicates_skipped,
         "errors_count": errors_count,
+        "health_status": health_status,
+        "highlight_level": health_status,
+        "analyst_summary": analyst_summary,
+        "analyst_action": analyst_action,
     }
     write_document("detector-metrics", doc)
 
@@ -1129,6 +1311,8 @@ def run_detection_cycle(
         primary.extend(detect_abnormal_time_access(rules))
         primary.extend(detect_device_inactivity(rules))
         primary.extend(detect_pipeline_health(rules))
+        primary.extend(detect_parser_failures(rules))
+        primary.extend(detect_missing_required_fields(rules))
 
         w1, s1 = _process_and_write_alerts(primary, rules, threat_intel)
 

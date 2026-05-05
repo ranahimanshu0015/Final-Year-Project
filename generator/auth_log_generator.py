@@ -51,6 +51,26 @@ def _enrich_auth_record(
         reason = "authentication_success"
     else:
         reason = failure_reason or "authentication_failed"
+    highlight_level = "info"
+    if not success:
+        highlight_level = "high" if scenario_mode == "brute_force" else "medium"
+    elif scenario_mode == "off_hours_access":
+        highlight_level = "medium"
+
+    analyst_summary = (
+        f"Auth {status} for user {user} from {ip} on {device}"
+        + (f" ({scenario_mode})" if scenario_mode != "normal" else "")
+    )
+    analyst_action = (
+        "Review repeated failures and source IP reputation."
+        if scenario_mode == "brute_force"
+        else (
+            "Validate off-hours access is approved by operations."
+            if scenario_mode == "off_hours_access"
+            else "No immediate action."
+        )
+    )
+
     return {
         "timestamp": timestamp.isoformat(),
         "event_type": "authentication",
@@ -64,6 +84,9 @@ def _enrich_auth_record(
         "failure_reason": None if success else failure_reason,
         "session_id": session_id,
         "scenario_mode": scenario_mode,
+        "highlight_level": highlight_level,
+        "analyst_summary": analyst_summary,
+        "analyst_action": analyst_action,
     }
 
 

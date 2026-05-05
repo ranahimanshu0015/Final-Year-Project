@@ -1,0 +1,7 @@
+Injected deterministic replay events. Waiting for detector...
+Rule counts (now-30m):
+  BRUTE_FORCE_001: 4
+  ABNORMAL_TIME_001: 1
+  DEVICE_INACTIVITY_001: 10
+  CORRELATED_ATTACK_001: 1
+BACKTEST PASS

@@ -1,0 +1,41 @@
+{
+  "generated_at": "2026-05-05T14:23:18.621940+00:00",
+  "opensearch": "http://localhost:9200",
+  "total_alerts": 241,
+  "alerts_by_rule": {
+    "BRUTE_FORCE_001": 36,
+    "PIPELINE_HEALTH_001": 4,
+    "DEVICE_INACTIVITY_001": 37,
+    "ABNORMAL_TIME_001": 164
+  },
+  "false_positive_proxy_rate": 0.0,
+  "precision_proxy_ground_truth": null,
+  "false_positive_proxy_ground_truth": null,
+  "mttr_seconds_mean": null,
+  "detection_latency_seconds": {
+    "count": 241,
+    "mean": 0.7860580746887963,
+    "p50": 0.615006,
+    "p95": 2.133143,
+    "helper_p50": 0.615006,
+    "helper_p95": 2.133143
+  },
+  "scenario_pass_rate": {
+    "window": "now-60m",
+    "expected_rules": [
+      "BRUTE_FORCE_001",
+      "ABNORMAL_TIME_001",
+      "DEVICE_INACTIVITY_001",
+      "CORRELATED_ATTACK_001"
+    ],
+    "passed": 2,
+    "total": 4,
+    "rate": 0.5
+  },
+  "detector_metrics": {
+    "alerts_written_sum": 241,
+    "duplicates_skipped_sum": 60931,
+    "errors_sum": 0,
+    "cycles_returned": 1501
+  }
+}

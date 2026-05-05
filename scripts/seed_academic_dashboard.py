@@ -380,8 +380,11 @@ def main() -> int:
     )
 
     # --- Authentication ---
-    auth_line = _create_vis_line_auth_success_failure(
-        base, "Acad — Auth — Success vs failure over time", auth_id
+    auth_line = _create_vis_line_count_over_time(
+        base,
+        "Acad — Authentication Failure Trend",
+        auth_id,
+        "success: false",
     )
     ah1 = _create_vis_histogram_kuery(
         base, "Acad — Auth — Top failed usernames", auth_id, "user", "success: false", 8
@@ -397,13 +400,26 @@ def main() -> int:
     dv_line = _create_vis_line_count_over_time(
         base, "Acad — Device — Heartbeat volume over time", dev_id, ""
     )
-    dv1 = ssd._create_vis_histogram(base, "Acad — Device — Status mix", dev_id, "status", 8)
+    dv1 = ssd._create_vis_histogram(base, "Acad — Device Availability Status", dev_id, "status", 8)
     dv2 = ssd._create_vis_histogram(base, "Acad — Device — Events by site", dev_id, "site.keyword", 8)
 
     # --- Alerts / investigation ---
-    al_sev = ssd._create_vis_histogram(base, "Acad — Alerts — By severity", alerts_id, "severity", 6)
-    al1 = ssd._create_vis_histogram(base, "Acad — Alerts — By rule_id", alerts_id, "rule_id", 10)
-    al2 = _create_vis_line_count_over_time(base, "Acad — Alerts — Over time", alerts_id, "")
+    al_sev = ssd._create_vis_histogram(
+        base,
+        "Acad — Security Posture Overview (Alerts by severity)",
+        alerts_id,
+        "severity",
+        6,
+    )
+    al_status = ssd._create_vis_histogram(base, "Acad — Alerts — By status", alerts_id, "status_display", 6)
+    al1 = ssd._create_vis_histogram(
+        base,
+        "Acad — Top Risk Sources (source_ip)",
+        alerts_id,
+        "source_ip",
+        10,
+    )
+    al2 = _create_vis_line_count_over_time(base, "Acad — Threat Timeline", alerts_id, "")
 
     s_al = _create_saved_search(
         base,
@@ -541,20 +557,21 @@ def main() -> int:
 
         # Alerts charts block
         ("l1", "visualization", al_sev, 0, 86, 24, 12),
-        ("l2", "visualization", al1, 24, 86, 24, 12),
+        ("l2", "visualization", al_status, 24, 86, 24, 12),
         ("l3", "visualization", al2, 0, 100, 48, 12),
+        ("l4", "visualization", al1, 0, 114, 48, 12),
 
         # Manager/health block
-        ("m1", "visualization", mg1, 0, 116, 24, 12),
-        ("m2", "visualization", mg2, 24, 116, 12, 10),
-        ("m3", "visualization", mg3, 36, 116, 12, 10),
-        ("m4", "visualization", mg4, 0, 130, 24, 10),
-        ("ph", "visualization", ph_trend, 24, 130, 24, 10),
-        ("ti1", "visualization", ti_count, 0, 142, 12, 10),
-        ("ti3", "visualization", ti_trend, 12, 142, 36, 10),
+        ("m1", "visualization", mg1, 0, 128, 24, 12),
+        ("m2", "visualization", mg2, 24, 128, 12, 10),
+        ("m3", "visualization", mg3, 36, 128, 12, 10),
+        ("m4", "visualization", mg4, 0, 142, 24, 10),
+        ("ph", "visualization", ph_trend, 24, 142, 24, 10),
+        ("ti1", "visualization", ti_count, 0, 154, 12, 10),
+        ("ti3", "visualization", ti_trend, 12, 154, 36, 10),
     ]
 
-    next_y = 154
+    next_y = 166
     if metrics_id and vis_err_sum and s_metrics:
         specs.extend(
             [

@@ -91,9 +91,14 @@ def get_alerts_mapping_properties() -> dict:
         "rule_name": {"type": "keyword"},
         "severity": {"type": "keyword"},
         "severity_band": {"type": "keyword"},
+        "alert_status": {"type": "keyword"},
         "status_display": {"type": "keyword"},
         "explain_summary": {"type": "text"},
         "reason": {"type": "text"},
+        "what_happened": {"type": "text"},
+        "why_flagged": {"type": "text"},
+        "evidence_summary": {"type": "text"},
+        "next_action": {"type": "text"},
         "description": {"type": "text"},
         # Match legacy dynamic mapping: text + keyword subfield so dashboards can always
         # aggregate on entity.keyword across mixed-era indices without shard failures.
@@ -142,6 +147,7 @@ def get_alerts_mapping_properties() -> dict:
         "stale_streams": {"type": "keyword"},
         "alert_correlation_id": {"type": "keyword"},
         "supporting_events": {"type": "object", "enabled": True},
+        "evidence": {"type": "object", "enabled": True},
         "supporting_events_error": {"type": "keyword"},
         "off_hours_window_utc": {"type": "keyword"},
     }
@@ -205,7 +211,11 @@ def create_detector_metrics_template():
             "alerts_generated_count": {"type": "integer"},
             "alerts_written_count": {"type": "integer"},
             "duplicates_skipped_count": {"type": "integer"},
-            "errors_count": {"type": "integer"}
+            "errors_count": {"type": "integer"},
+            "health_status": {"type": "keyword"},
+            "highlight_level": {"type": "keyword"},
+            "analyst_summary": {"type": "text"},
+            "analyst_action": {"type": "text"},
         }
     }
     return create_index_template("detector-metrics-template", "detector-metrics-*", metrics_mapping)
@@ -243,6 +253,9 @@ def main():
             "failure_reason": {"type": "keyword"},
             "session_id": {"type": "keyword"},
             "scenario_mode": {"type": "keyword"},
+            "highlight_level": {"type": "keyword"},
+            "analyst_summary": {"type": "text"},
+            "analyst_action": {"type": "text"},
             "log_type": {"type": "keyword"}
         }
     }
@@ -271,6 +284,9 @@ def main():
             "network_latency_ms": {"type": "integer"},
             "disk_usage_percent": {"type": "integer"},
             "last_seen": {"type": "date"},
+            "highlight_level": {"type": "keyword"},
+            "analyst_summary": {"type": "text"},
+            "analyst_action": {"type": "text"},
             "log_type": {"type": "keyword"}
         }
     }
@@ -285,9 +301,20 @@ def main():
             "destination_ip": {"type": "ip"},
             "protocol": {"type": "keyword"},
             "port": {"type": "integer"},
+            "service_name": {"type": "keyword"},
             "bytes_sent": {"type": "integer"},
             "bytes_received": {"type": "integer"},
+            "bytes_total": {"type": "integer"},
             "connection_status": {"type": "keyword"},
+            "direction": {"type": "keyword"},
+            "is_external_destination": {"type": "boolean"},
+            "risk_score": {"type": "integer"},
+            "severity": {"type": "keyword"},
+            "reason": {"type": "keyword"},
+            "scenario_mode": {"type": "keyword"},
+            "highlight_level": {"type": "keyword"},
+            "analyst_summary": {"type": "text"},
+            "analyst_action": {"type": "text"},
             "log_type": {"type": "keyword"}
         }
     }

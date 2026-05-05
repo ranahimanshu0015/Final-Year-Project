@@ -66,6 +66,7 @@ Use this as the locked feature boundary for report/viva traceability.
 |----------|-------------------|----------------|
 | **Quantitative metrics** | Counts, FP proxy, MTTR-style resolution delay, latency stats | `python3 scripts/evaluation_metrics_report.py` |
 | **Deterministic backtest** | Injected events → expected `rule_id`s | `python3 scripts/replay_backtest.py` (stack + detector running) |
+| **Examiner-mode report** | Reproducibility checks, rule transparency snapshot, reliability + professionalism status, viva scenario checklist | `python3 scripts/examiner_mode_report.py --json-out evidence/examiner_mode_report.json --md-out evidence/examiner_mode_report.md` |
 | **Usability / task evidence** | Short checklist of dashboard tasks + your notes | `docs/EVALUATION_RUBRIC.md` |
 | **Scenario narrative** | How you demo normal vs attack vs outage | `docs/DEMO_SCENARIOS.md` |
 

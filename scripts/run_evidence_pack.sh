@@ -6,6 +6,8 @@
 # - evaluation_metrics.json
 # - replay_backtest_stdout.txt
 # - index_counts.json
+# - examiner_mode_report.json
+# - examiner_mode_report.md
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,6 +41,12 @@ python3 scripts/replay_backtest.py \
 echo "==> Capturing index counts snapshot..."
 curl -sS "http://localhost:9200/_cat/indices/auth-logs-*,device-logs-*,network-logs-*,alerts-*,detector-metrics-*?format=json" \
   > "$OUT_DIR/index_counts.json"
+
+echo "==> Building examiner-mode report..."
+python3 scripts/examiner_mode_report.py \
+  --json-out "$OUT_DIR/examiner_mode_report.json" \
+  --md-out "$OUT_DIR/examiner_mode_report.md" \
+  >> "$OUT_DIR/evaluation_metrics_stdout.txt" 2>&1
 
 {
   echo "Files generated:"

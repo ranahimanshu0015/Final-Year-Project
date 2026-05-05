@@ -75,6 +75,30 @@
       "description": "Log stream appears stale or lagging beyond configured threshold.",
       "cooldown_seconds": 600,
       "entity_fields": ["entity"]
+    },
+    "PARSER_FAILURE_001": {
+      "name": "Parser / Schema Drift Detection",
+      "severity": "medium",
+      "risk_score": 6,
+      "business_impact": "Medium - malformed ingested events reduce detection reliability.",
+      "mitre_techniques": ["T1565"],
+      "description": "Recent ingested documents show missing core parser output fields, indicating parse/schema drift.",
+      "window_seconds": 900,
+      "missing_ratio_threshold": 0.2,
+      "cooldown_seconds": 600,
+      "entity_fields": ["entity"]
+    },
+    "MISSING_REQUIRED_FIELDS_001": {
+      "name": "Missing Required Fields Guardrail",
+      "severity": "medium",
+      "risk_score": 6,
+      "business_impact": "Medium - incomplete events weaken investigations and rule confidence.",
+      "mitre_techniques": ["T1562"],
+      "description": "Critical log fields are missing in recent events for one or more streams.",
+      "window_seconds": 900,
+      "missing_count_threshold": 5,
+      "cooldown_seconds": 600,
+      "entity_fields": ["entity"]
     }
   }
 }

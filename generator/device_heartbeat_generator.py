@@ -42,6 +42,21 @@ def generate_normal_heartbeat(timestamp: datetime, device, scenario_mode: str = 
     """Generate a normal device heartbeat event."""
     status = random.choice(STATUSES)
     site = device["location"]
+    cpu_usage = random.randint(*METRICS["cpu_usage"])
+    memory_usage = random.randint(*METRICS["memory_usage"])
+    network_latency_ms = random.randint(*METRICS["network_latency_ms"])
+    disk_usage_percent = random.randint(*METRICS["disk_usage_percent"])
+
+    highlight_level = "high" if status in ("offline", "error") else ("medium" if status == "warning" else "info")
+    analyst_summary = (
+        f"Device {device['id']} at {site} is {status}; "
+        f"latency={network_latency_ms}ms, cpu={cpu_usage}%."
+    )
+    analyst_action = (
+        "Investigate device connectivity and telemetry immediately."
+        if status in ("offline", "error")
+        else ("Monitor device trend for degradation." if status == "warning" else "No immediate action.")
+    )
 
     return {
         "timestamp": timestamp.isoformat(),
@@ -52,11 +67,14 @@ def generate_normal_heartbeat(timestamp: datetime, device, scenario_mode: str = 
         "site": site,
         "status": status,
         "scenario_mode": scenario_mode,
-        "cpu_usage": random.randint(*METRICS["cpu_usage"]),
-        "memory_usage": random.randint(*METRICS["memory_usage"]),
-        "network_latency_ms": random.randint(*METRICS["network_latency_ms"]),
-        "disk_usage_percent": random.randint(*METRICS["disk_usage_percent"]),
+        "cpu_usage": cpu_usage,
+        "memory_usage": memory_usage,
+        "network_latency_ms": network_latency_ms,
+        "disk_usage_percent": disk_usage_percent,
         "last_seen": timestamp.isoformat(),
+        "highlight_level": highlight_level,
+        "analyst_summary": analyst_summary,
+        "analyst_action": analyst_action,
     }
 
 
