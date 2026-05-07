@@ -174,57 +174,10 @@ def _create_vis_histogram_kuery(
     return out["id"]
 
 
-def _create_vis_metric_sum_field(
-    base: str,
-    title: str,
-    index_id: str,
-    field: str,
-    kuery: str = "",
-) -> str:
-    vis_state = {
-        "title": title,
-        "type": "metric",
-        "aggs": [
-            {
-                "id": "1",
-                "enabled": True,
-                "type": "sum",
-                "params": {"field": field},
-                "schema": "metric",
-            }
-        ],
-        "params": ssd._metric_params(),
-    }
-    search_source = {
-        "version": True,
-        "query": {"language": "kuery", "query": kuery},
-        "filter": [],
-        "highlightAll": True,
-        "indexRefName": "kibanaSavedObjectMeta.searchSourceJSON.index",
-    }
-    body = {
-        "attributes": {
-            "title": title,
-            "visState": json.dumps(vis_state),
-            "uiStateJSON": "{}",
-            "description": "Seeded by scripts/seed_academic_dashboard.py",
-            "kibanaSavedObjectMeta": {"searchSourceJSON": json.dumps(search_source)},
-        },
-        "references": [
-            {
-                "name": "kibanaSavedObjectMeta.searchSourceJSON.index",
-                "type": "index-pattern",
-                "id": index_id,
-            }
-        ],
-    }
-    out = ssd._post_saved_object(base, "visualization", body)
-    return out["id"]
-
-
 def _create_saved_search(
     base: str, title: str, index_id: str, kuery: str, columns: List[str]
 ) -> str:
+    """Minimal Discover saved search (same shape as other seeders)."""
     search_source = {
         "version": True,
         "query": {"language": "kuery", "query": kuery},
@@ -269,8 +222,6 @@ def _create_dashboard(
         ikey = f"acad-{idx}"
         embeddable_config: Dict[str, Any] = {}
         if so_type == "search":
-            # Hide Discover histogram in embedded saved searches to keep tables clean
-            # and avoid chart-like visuals appearing inside table panels.
             embeddable_config["hideChart"] = True
         panels.append(
             {
@@ -308,6 +259,19 @@ def _create_dashboard(
 
 
 DASHBOARD_TITLE = "Academic SOC (Structured)"
+
+# One embedded Discover table below charts.
+GAP_BEFORE_FIRST_TABLE = 14
+FIRST_TABLE_GRID_HEIGHT = 28
+
+
+def _max_grid_bottom(
+    panel_specs: List[Tuple[str, str, str, int, int, int, int]],
+) -> int:
+    if not panel_specs:
+        return 0
+    return max(row[4] + row[6] for row in panel_specs)
+
 
 def _delete_saved_object(base: str, so_type: str, so_id: str) -> None:
     url = f"{base}/api/saved_objects/{so_type}/{so_id}"
@@ -421,61 +385,8 @@ def main() -> int:
     )
     al2 = _create_vis_line_count_over_time(base, "Acad — Threat Timeline", alerts_id, "")
 
-    s_al = _create_saved_search(
-        base,
-        "Acad — Alert Evidence Table (Academic)",
-        alerts_id,
-        "",
-        [
-            "timestamp",
-            "status_display",
-            "severity",
-            "severity_band",
-            "rule_name",
-            "explain_summary",
-            "reason",
-            "entity",
-            "source_ip",
-            "user",
-            "device_id",
-            "mitre_primary_technique",
-            "risk_score",
-            "detection_latency_seconds",
-            "status",
-            "owner",
-            "sla_due_at",
-            "rule_id",
-            "alert_correlation_id",
-            "investigate_kuery",
-            "investigate_url",
-        ],
-    )
     ph_trend: Optional[str] = None
-
-    s_metrics: Optional[str] = None
-    vis_err_sum: Optional[str] = None
     if metrics_id:
-        s_metrics = _create_saved_search(
-            base,
-            "Acad — Detector cycle metrics",
-            metrics_id,
-            "",
-            [
-                "timestamp",
-                "errors_count",
-                "alerts_written_count",
-                "alerts_generated_count",
-                "duplicates_skipped_count",
-                "detector_interval_seconds",
-            ],
-        )
-        vis_err_sum = _create_vis_metric_sum_field(
-            base,
-            "Acad — Health — Sum of detector errors_count",
-            metrics_id,
-            "errors_count",
-            "",
-        )
         # Use detector-metrics as the default health diagram source so the panel
         # remains populated even when no PIPELINE_HEALTH alerts were raised.
         ph_trend = _create_vis_line_count_over_time(
@@ -515,24 +426,6 @@ def main() -> int:
         alerts_id,
         "threat_intel_match: true",
     )
-    s_ti = _create_saved_search(
-        base,
-        "Acad — Threat Intel Matches",
-        alerts_id,
-        "threat_intel_match: true",
-        [
-            "timestamp",
-            "severity",
-            "rule_id",
-            "rule_name",
-            "entity",
-            "source_ip",
-            "user",
-            "threat_intel_tags",
-            "confidence_score",
-            "reason",
-        ],
-    )
 
     # Strict vertical layout to guarantee no visual overlap.
     # Every panel sits on its own row band with explicit spacing.
@@ -561,33 +454,60 @@ def main() -> int:
         ("l3", "visualization", al2, 0, 100, 48, 12),
         ("l4", "visualization", al1, 0, 114, 48, 12),
 
-        # Manager/health block
+        # Manager/health block (equal row heights reduce layout glitches)
         ("m1", "visualization", mg1, 0, 128, 24, 12),
-        ("m2", "visualization", mg2, 24, 128, 12, 10),
-        ("m3", "visualization", mg3, 36, 128, 12, 10),
-        ("m4", "visualization", mg4, 0, 142, 24, 10),
-        ("ph", "visualization", ph_trend, 24, 142, 24, 10),
-        ("ti1", "visualization", ti_count, 0, 154, 12, 10),
-        ("ti3", "visualization", ti_trend, 12, 154, 36, 10),
+        ("m2", "visualization", mg2, 24, 128, 12, 12),
+        ("m3", "visualization", mg3, 36, 128, 12, 12),
+        ("m4", "visualization", mg4, 0, 144, 24, 12),
+        ("ph", "visualization", ph_trend, 24, 144, 24, 12),
+        ("ti1", "visualization", ti_count, 0, 160, 12, 12),
+        ("ti3", "visualization", ti_trend, 12, 160, 36, 12),
     ]
 
-    next_y = 166
-    if metrics_id and vis_err_sum and s_metrics:
-        specs.extend(
+    # One simple embedded table: detector cycles when metrics data view exists, else recent alerts.
+    if metrics_id:
+        first_table_search = _create_saved_search(
+            base,
+            "Acad — Detector health table",
+            metrics_id,
+            "",
             [
-                ("mh1", "visualization", vis_err_sum, 0, next_y, 16, 12),
-                ("mh2", "search", s_metrics, 16, next_y, 32, 14),
-            ]
+                "timestamp",
+                "health_status",
+                "errors_count",
+                "alerts_written_count",
+                "alerts_generated_count",
+                "duplicates_skipped_count",
+            ],
         )
-        next_y += 16
+    else:
+        first_table_search = _create_saved_search(
+            base,
+            "Acad — Recent alerts table",
+            alerts_id,
+            "",
+            [
+                "timestamp",
+                "severity",
+                "rule_name",
+                "rule_id",
+                "reason",
+                "status_display",
+            ],
+        )
 
-    # Place bottom tables using flowing Y coordinates so they never overlap optional blocks.
-    ti_table_y = next_y + 2
-    specs.append(("ti2", "search", s_ti, 0, ti_table_y, 48, 12))
-
-    # Keep the main alert evidence table at the very end only, with extra gap.
-    alert_table_y = ti_table_y + 14
-    specs.append(("e3", "search", s_al, 0, alert_table_y, 48, 18))
+    y_table = _max_grid_bottom(specs) + GAP_BEFORE_FIRST_TABLE
+    specs.append(
+        (
+            "t1",
+            "search",
+            first_table_search,
+            0,
+            y_table,
+            48,
+            FIRST_TABLE_GRID_HEIGHT,
+        )
+    )
 
     dash_id = _create_dashboard(base, DASHBOARD_TITLE, specs, time_from="now/d", time_to="now")
     print("Done.")
